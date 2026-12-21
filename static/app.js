@@ -1,5 +1,6 @@
-/* MarketPulse (脈動行情) Mobile-First PWA Client v4 */
+/* MarketPulse (脈動行情) Mobile-First PWA Client v5 */
 (() => {
+  const CLIENT_VERSION = "1.1.0";
   const DEFAULT_PINS = ["BTCUSDT", "NVDA", "2330"];
 
   function loadDisplayCurrency() {
@@ -571,6 +572,9 @@
         });
         if (msg.fx) state.fx = msg.fx;
         if (msg.feed_status) state.feedStatus = msg.feed_status;
+        if (msg.app_version) {
+          checkAppVersion({ version: msg.app_version, notes: msg.release_notes || "" });
+        }
         populateConverterStocks();
         renderFxTicker();
         renderMoversBar();
@@ -1049,8 +1053,31 @@
       applyForecastOverlay(r.forecast_series || []);
 
       const modeBadge = r.mode === "gemini"
-        ? `<span class="mode-pill gemini">Gemini AI · ${escapeHtml(r.model_used)}</span>`
-        : `<span class="mode-pill quant">免 Key 量化模式 (${escapeHtml(interval.toUpperCase())})</span>`;
+        ? `<span class="mode-pill gemini">AI 白話分析</span>`
+        : `<span class="mode-pill quant">白話分析模式</span>`;
+
+      const heatLabel = (() => {
+        const rsi = Number(t.rsi14);
+        if (!Number.isFinite(rsi)) return "計算中";
+        if (rsi >= 72) return "偏熱過高";
+        if (rsi >= 55) return "買氣偏強";
+        if (rsi <= 28) return "跌深超跌";
+        if (rsi <= 45) return "賣壓偏重";
+        return "平穩中性";
+      })();
+      const pushLabel = (() => {
+        const hist = Number(t.macd_hist);
+        if (!Number.isFinite(hist) || hist === 0) return "平緩盤整";
+        return hist > 0 ? "向上推升" : "向下承壓";
+      })();
+      const crowdLabel = (() => {
+        const vr = Number(t.volume_ratio);
+        if (!Number.isFinite(vr)) return "計算中";
+        if (vr >= 1.5) return "熱絡放大";
+        if (vr <= 0.7) return "偏冷清";
+        return "交易正常";
+      })();
+      const plainBias = t.bias === "偏多" ? "買氣較旺" : t.bias === "偏空" ? "賣壓較重" : "上下整理";
 
       const newsHtml = (r.related_news || [])
         .map((n) => {
@@ -1067,16 +1094,16 @@
       const learningHtml = lrn
         ? `<div class="learning-box">
             <div class="learning-head">
-              <span class="learning-badge">🧠 預測自學習校準</span>
-              <span class="muted small">已更新 ${lrn.model_updates ?? 0} 次</span>
+              <span class="learning-badge">🧠 AI 過去猜得準不準？</span>
+              <span class="muted small">已調整 ${lrn.model_updates ?? 0} 次</span>
             </div>
             <div class="learning-grid">
-              <div class="metric-box"><div class="metric-label">累計樣本</div><div class="metric-val">${lrn.total_samples ?? 0}</div></div>
-              <div class="metric-box"><div class="metric-label">方向命中</div><div class="metric-val">${Number(lrn.direction_accuracy ?? 0).toFixed(1)}%</div></div>
-              <div class="metric-box"><div class="metric-label">區間命中</div><div class="metric-val">${Number(lrn.band_hit_rate ?? 0).toFixed(1)}%</div></div>
+              <div class="metric-box"><div class="metric-label">累計練功</div><div class="metric-val">${lrn.total_samples ?? 0}</div></div>
+              <div class="metric-box"><div class="metric-label">漲跌猜對率</div><div class="metric-val">${Number(lrn.direction_accuracy ?? 0).toFixed(1)}%</div></div>
+              <div class="metric-box"><div class="metric-label">區間命中率</div><div class="metric-val">${Number(lrn.band_hit_rate ?? 0).toFixed(1)}%</div></div>
               <div class="metric-box"><div class="metric-label">平均誤差</div><div class="metric-val">${Number(lrn.avg_error_pct ?? 0).toFixed(2)}%</div></div>
             </div>
-            <div class="learning-foot muted">實盤已驗證 ${lrn.live_verified ?? 0} 筆 · 待到期驗證 ${lrn.pending_live ?? 0} 筆</div>
+            <div class="learning-foot muted">實戰對答案 ${lrn.live_verified ?? 0} 次 · 等待開獎 ${lrn.pending_live ?? 0} 次</div>
           </div>`
         : "";
 
@@ -1087,38 +1114,39 @@
             <span>${new Date(r.generated_at).toLocaleTimeString("zh-TW", { hour12: false })} 更新</span>
           </div>
           <div class="analysis-headline">${escapeHtml(r.headline)}</div>
-          <div class="muted small" style="font-weight:700;margin-top:8px">為何漲跌</div>
+          <div class="muted small" style="font-weight:700;margin-top:8px">為什麼會漲跌？（白話重點）</div>
           <ul class="analysis-list">
             ${(r.reasons || []).map((x) => `<li>${escapeHtml(x)}</li>`).join("")}
           </ul>
         </div>
 
         <div class="analysis-card">
-          <div class="muted small" style="font-weight:700">短期趨勢情境（${escapeHtml(t.bias || "")} · 評分 ${t.score >= 0 ? "+" : ""}${t.score ?? 0}）</div>
+          <div class="muted small" style="font-weight:700">接下來可能怎麼走？（${escapeHtml(plainBias)}）</div>
           <div class="prob-bar">
             <div class="prob-bull" style="width:${r.bull_prob}%"></div>
             <div class="prob-neu" style="width:${r.neutral_prob}%"></div>
             <div class="prob-bear" style="width:${r.bear_prob}%"></div>
           </div>
           <div class="prob-legend">
-            <span>偏多 ${r.bull_prob}%</span>
-            <span>震盪 ${r.neutral_prob}%</span>
-            <span>偏空 ${r.bear_prob}%</span>
+            <span>往上漲 ${r.bull_prob}%</span>
+            <span>原地晃 ${r.neutral_prob}%</span>
+            <span>往下跌 ${r.bear_prob}%</span>
           </div>
-          <p class="small" style="line-height:1.55;margin:8px 0 0">${escapeHtml(r.short_term_trend)}</p>
+          <p class="small" style="line-height:1.6;margin:8px 0 0">${escapeHtml(r.short_term_trend)}</p>
           <div class="metrics-grid">
-            <div class="metric-box"><div class="metric-label">RSI(14)</div><div class="metric-val">${t.rsi14 ?? "--"}</div></div>
-            <div class="metric-box"><div class="metric-label">MACD 柱</div><div class="metric-val">${t.macd_hist ?? "--"}</div></div>
-            <div class="metric-box"><div class="metric-label">量能比</div><div class="metric-val">${t.volume_ratio ?? "--"}x</div></div>
+            <div class="metric-box"><div class="metric-label">買賣熱度</div><div class="metric-val">${heatLabel}</div></div>
+            <div class="metric-box"><div class="metric-label">漲跌推力</div><div class="metric-val">${pushLabel}</div></div>
+            <div class="metric-box"><div class="metric-label">市場人氣</div><div class="metric-val">${crowdLabel}</div></div>
           </div>
-          <ul class="analysis-list" style="margin-top:9px">
+          <div class="muted small" style="font-weight:700;margin-top:10px">看懂這 3 個關鍵價位</div>
+          <ul class="analysis-list" style="margin-top:6px">
             ${(r.watch_levels || []).map((x) => `<li>${escapeHtml(x)}</li>`).join("")}
           </ul>
           ${learningHtml}
         </div>
 
         <div class="analysis-card">
-          <div class="muted small" style="font-weight:700">風險提示</div>
+          <div class="muted small" style="font-weight:700">新手提醒事項</div>
           <ul class="analysis-list">
             ${(r.risks || []).map((x) => `<li>${escapeHtml(x)}</li>`).join("")}
           </ul>
@@ -1638,6 +1666,104 @@
     });
   }
 
+  let updateBannerMode = "none";
+  let lastNotifiedVersion = "";
+
+  async function applyAppUpdate(targetVersion) {
+    try {
+      if ("caches" in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      if ("serviceWorker" in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg) await reg.update().catch(() => {});
+      }
+    } catch {
+      // Ignore cache clear failures and still reload
+    }
+    if (targetVersion) {
+      localStorage.setItem("mp_seen_version", targetVersion);
+    }
+    location.reload();
+  }
+
+  function showUpdateBanner(title, notes, btnLabel, mode, serverVersion) {
+    const banner = $("update-banner");
+    const tEl = $("update-banner-title");
+    const nEl = $("update-banner-notes");
+    const applyBtn = $("update-apply-btn");
+    const closeBtn = $("update-close-btn");
+    if (!banner || !tEl || !nEl || !applyBtn || !closeBtn) return;
+
+    updateBannerMode = mode;
+    tEl.textContent = title;
+    nEl.textContent = notes || "";
+    applyBtn.textContent = btnLabel;
+    banner.dataset.version = serverVersion || CLIENT_VERSION;
+    banner.classList.remove("hidden");
+
+    applyBtn.onclick = () => {
+      if (updateBannerMode === "reload") {
+        applyAppUpdate(serverVersion);
+      } else {
+        localStorage.setItem("mp_seen_version", serverVersion || CLIENT_VERSION);
+        banner.classList.add("hidden");
+      }
+    };
+    closeBtn.onclick = () => {
+      if (updateBannerMode === "seen") {
+        localStorage.setItem("mp_seen_version", serverVersion || CLIENT_VERSION);
+      }
+      banner.classList.add("hidden");
+    };
+  }
+
+  async function checkAppVersion(serverInfo = null) {
+    try {
+      let info = serverInfo;
+      if (!info || !info.version) {
+        const res = await fetch("/api/version", { cache: "no-store" });
+        if (!res.ok) return;
+        info = await res.json();
+      }
+      const serverVersion = String(info.version || "").trim();
+      const notes = String(info.notes || "").trim();
+      if (!serverVersion) return;
+
+      if (serverVersion !== CLIENT_VERSION) {
+        showUpdateBanner(
+          `✨ 發現新版本 v${serverVersion}`,
+          notes || "點擊立即更新以取得最新功能與修正",
+          "立即更新",
+          "reload",
+          serverVersion
+        );
+        if (lastNotifiedVersion !== serverVersion) {
+          lastNotifiedVersion = serverVersion;
+          showToast(`發現新版本 v${serverVersion}，點上方按鈕立即更新`);
+          if ("Notification" in window && Notification.permission === "granted") {
+            new Notification(`脈動行情新版本 v${serverVersion}`, { body: notes || "打開 App 即可自動更新！" });
+          }
+        }
+      } else if (localStorage.getItem("mp_seen_version") !== serverVersion) {
+        showUpdateBanner(
+          `✨ 已自動更新至 v${serverVersion}`,
+          notes || "已套用最新介面與功能",
+          "知道了",
+          "seen",
+          serverVersion
+        );
+        if (lastNotifiedVersion !== serverVersion) {
+          lastNotifiedVersion = serverVersion;
+          showToast(`已更新至 v${serverVersion}`);
+        }
+      }
+    } catch {
+      // Ignore transient network errors during version check
+    }
+  }
+
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -1649,4 +1775,6 @@
   setupPwaInstallButton();
   connectWS();
   loadSettings();
+  checkAppVersion();
+  setInterval(() => checkAppVersion(), 5 * 60 * 1000);
 })();

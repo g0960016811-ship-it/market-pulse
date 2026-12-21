@@ -23,6 +23,21 @@ BINANCE_REST_BASES = [
     "https://data-api.binance.vision",
     "https://api.binance.com",
 ]
+HTTP_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json",
+}
+
+
+def _split_crypto_base(symbol: str) -> str:
+    sym = symbol.upper().strip()
+    for suffix in ("-USD", "USDT", "USDC", "BUSD"):
+        if sym.endswith(suffix) and len(sym) > len(suffix):
+            return sym[: -len(suffix)]
+    return sym
 
 
 def _crypto_items() -> Dict[str, WatchItem]:
@@ -82,14 +97,18 @@ async def _seed_initial_tickers() -> None:
 
 async def fetch_crypto_candles(symbol: str, interval: str = "1h", limit: int = 120) -> List[Candle]:
     sym = symbol.upper().strip()
+    base_coin = _split_crypto_base(sym)
     mapped = interval if interval in ("15m", "1h", "1d") else "1h"
     timeout = aiohttp.ClientTimeout(total=10)
-    async with aiohttp.ClientSession(timeout=timeout) as session:
+
+    async with aiohttp.ClientSession(timeout=timeout, headers=HTTP_HEADERS) as session:
+        # 1-2. Binance REST (Vision then Main)
         for base in BINANCE_REST_BASES:
             url = f"{base}/api/v3/klines?symbol={sym}&interval={mapped}&limit={limit}"
             try:
                 async with session.get(url) as resp:
                     if resp.status != 200:
+                        logger.info("Binance klines HTTP %s (%s %s)", resp.status, base, sym)
                         continue
                     data = await resp.json()
                     candles: List[Candle] = []
@@ -108,6 +127,71 @@ async def fetch_crypto_candles(symbol: str, interval: str = "1h", limit: int = 1
                         return candles
             except Exception as exc:
                 logger.warning("Binance klines error (%s %s): %s", base, sym, exc)
+
+        # 3. OKX public candles (newest-first -> reverse to oldest-first)
+        okx_bar = {"15m": "15m", "1h": "1H", "1d": "1D"}.get(mapped, "1H")
+        okx_url = f"https://www.okx.com/api/v5/market/candles?instId={base_coin}-USDT&bar={okx_bar}&limit={limit}"
+        try:
+            async with session.get(okx_url) as resp:
+                if resp.status == 200:
+                    payload = await resp.json()
+                    rows = payload.get("data") or []
+                    candles = []
+                    for row in reversed(rows):
+                        candles.append(
+                            Candle(
+                                time=int(row[0]) // 1000,
+                                open=float(row[1]),
+                                high=float(row[2]),
+                                low=float(row[3]),
+                                close=float(row[4]),
+                                volume=float(row[5]),
+                            )
+                        )
+                    if candles:
+                        return candles
+                else:
+                    logger.info("OKX candles HTTP %s (%s)", resp.status, sym)
+        except Exception as exc:
+            logger.warning("OKX candles error (%s): %s", sym, exc)
+
+        # 4. KuCoin public candles (newest-first: [ts_sec, open, close, high, low, vol, turnover])
+        kc_type = {"15m": "15min", "1h": "1hour", "1d": "1day"}.get(mapped, "1hour")
+        kc_url = f"https://api.kucoin.com/api/v1/market/candles?type={kc_type}&symbol={base_coin}-USDT"
+        try:
+            async with session.get(kc_url) as resp:
+                if resp.status == 200:
+                    payload = await resp.json()
+                    rows = payload.get("data") or []
+                    candles = []
+                    for row in reversed(rows):
+                        candles.append(
+                            Candle(
+                                time=int(float(row[0])),
+                                open=float(row[1]),
+                                high=float(row[3]),
+                                low=float(row[4]),
+                                close=float(row[2]),
+                                volume=float(row[5]),
+                            )
+                        )
+                    if candles:
+                        return candles[-limit:]
+                else:
+                    logger.info("KuCoin candles HTTP %s (%s)", resp.status, sym)
+        except Exception as exc:
+            logger.warning("KuCoin candles error (%s): %s", sym, exc)
+
+    # 5. Yahoo Finance fallback (e.g., BTC-USD)
+    try:
+        from app.services.us_feed import fetch_us_candles
+
+        yf_candles = await fetch_us_candles(f"{base_coin}-USD", interval=mapped)
+        if yf_candles:
+            return yf_candles[-limit:]
+    except Exception as exc:
+        logger.warning("Yahoo crypto candles fallback error (%s): %s", sym, exc)
+
     return []
 
 

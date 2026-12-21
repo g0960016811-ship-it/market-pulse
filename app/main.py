@@ -54,7 +54,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await hub.stop()
 
 
-app = FastAPI(title="MarketPulse 脈動行情", version="1.0.0", lifespan=lifespan)
+APP_VERSION = "1.1.0"
+RELEASE_NOTES = "修復比特幣與加密貨幣 K 線顯示、全面改寫為新手一看就懂的白話分析！"
+
+app = FastAPI(title="MarketPulse 脈動行情", version=APP_VERSION, lifespan=lifespan)
 
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -62,7 +65,15 @@ if STATIC_DIR.exists():
 
 @app.get("/")
 async def index() -> FileResponse:
-    return FileResponse(str(STATIC_DIR / "index.html"))
+    return FileResponse(str(STATIC_DIR / "index.html"), headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/version")
+async def app_version() -> dict:
+    return {
+        "version": APP_VERSION,
+        "notes": RELEASE_NOTES,
+    }
 
 
 @app.get("/manifest.json")
@@ -122,6 +133,8 @@ async def ws_stream(ws: WebSocket) -> None:
 async def health() -> dict:
     return {
         "status": "ok",
+        "app_version": APP_VERSION,
+        "release_notes": RELEASE_NOTES,
         "feed_status": dict(hub.feed_status),
         "quote_count": len(hub.quotes),
         "news_count": len(hub.news),
@@ -133,7 +146,10 @@ async def health() -> dict:
 
 @app.get("/api/snapshot")
 async def snapshot() -> dict:
-    return hub.build_snapshot_payload()
+    payload = hub.build_snapshot_payload()
+    payload["app_version"] = APP_VERSION
+    payload["release_notes"] = RELEASE_NOTES
+    return payload
 
 
 @app.get("/api/search")

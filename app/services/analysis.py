@@ -79,7 +79,7 @@ def compute_technical_summary(candles: List[Candle], interval: str = "1h") -> Te
             bb_lower=price,
             support=price,
             resistance=price,
-            signals=["K 線資料筆數較少，僅提供基礎快照"],
+            signals=["近期走勢圖還在補資料中，先顯示目前即時報價"],
         )
 
     closes = np.array([c.close for c in candles], dtype=float)
@@ -122,70 +122,70 @@ def compute_technical_summary(candles: List[Candle], interval: str = "1h") -> Te
     score = 0
     signals: List[str] = []
 
-    # 1. Trend (EMA5 vs EMA20 vs SMA60)
+    # 1. Trend (short vs recent average cost)
     if last_close > ema20 and ema5 > ema20:
         score += 22
-        signals.append("短均線 (EMA5) 位於 EMA20 上方，短線架構偏多")
+        signals.append("最近價格站上平均成本線，買氣比較強、走勢偏多")
     elif last_close < ema20 and ema5 < ema20:
         score -= 22
-        signals.append("短均線 (EMA5) 位於 EMA20 下方，短線架構偏弱")
+        signals.append("最近價格跌破平均成本線，短線賣壓較重、走勢偏弱")
     else:
-        signals.append("短均線交纏於 EMA20 附近，方向等待表態")
+        signals.append("價格在近期平均價附近拉鋸，還沒分出明顯方向")
 
     if last_close > sma60:
         score += 12
     else:
         score -= 12
 
-    # 2. RSI momentum
+    # 2. Buy/sell heat (RSI)
     if rsi14 >= 72:
         score -= 10
-        signals.append(f"RSI(14) 達 {rsi14:.1f}，進入超買區，留意短線震盪獲利了結")
+        signals.append("最近漲勢較急、買氣有點過熱，小心有人先獲利賣出造成拉回")
     elif rsi14 >= 55:
         score += 16
-        signals.append(f"RSI(14) 為 {rsi14:.1f}，多方動能佔優")
+        signals.append("想買的人力道佔上風，走勢相對穩健")
     elif rsi14 <= 28:
         score += 10
-        signals.append(f"RSI(14) 降至 {rsi14:.1f}，進入超賣區，留意技術性反彈")
+        signals.append("最近跌得比較深、屬於超跌，短線有機會出現反彈")
     elif rsi14 <= 45:
         score -= 16
-        signals.append(f"RSI(14) 為 {rsi14:.1f}，空方力道偏強")
+        signals.append("想賣的人力道偏強，短線還在消化賣壓")
     else:
-        signals.append(f"RSI(14) 為 {rsi14:.1f}，動能落於中性區間")
+        signals.append("買賣力道差不多，沒有過熱也沒有跌過頭")
 
-    # 3. MACD
+    # 3. Momentum push (MACD)
     if macd_hist > 0 and macd_hist >= prev_hist:
         score += 22
-        signals.append("MACD 柱狀體翻紅放大，上行動能增強")
+        signals.append("上漲的推力正在放大，氣勢偏強")
     elif macd_hist > 0:
         score += 8
-        signals.append("MACD 仍處零軸上方但柱狀體收斂")
+        signals.append("整體還算偏多，但上漲力道稍微放緩")
     elif macd_hist < 0 and macd_hist <= prev_hist:
         score -= 22
-        signals.append("MACD 柱狀體翻綠擴大，下行動能偏強")
+        signals.append("下跌的力道還在擴大，先別急著低接")
     else:
         score -= 8
-        signals.append("MACD 負值收斂中，賣壓可能趨緩")
+        signals.append("下跌力道縮小中，賣壓有機會慢慢減輕")
 
-    # 4. Bollinger position
+    # 4. Price range band position (Bollinger)
     if last_close >= bb_upper:
         score -= 5
-        signals.append("價格觸及布林通道上軌，短線波動擴大")
+        signals.append("價格已經漲到近期波動區間的最上緣，短線上下震盪可能加大")
     elif last_close <= bb_lower:
         score += 5
-        signals.append("價格觸及布林通道下軌，短線具支撐觀察價值")
+        signals.append("價格已經跌到近期波動區間的最下緣，可觀察是否開始止跌")
 
     # 5. Volume anomaly confirmation
     if vol_ratio >= 1.5:
         delta_pct = (closes[-1] - closes[-2]) / closes[-2] if len(closes) >= 2 and closes[-2] > 0 else 0
         if delta_pct > 0:
             score += 10
-            signals.append(f"近期量能放大至均量 {vol_ratio:.1f} 倍，價漲量增")
+            signals.append(f"最近成交量是平常的 {vol_ratio:.1f} 倍，買盤明顯湧入")
         elif delta_pct < 0:
             score -= 10
-            signals.append(f"近期量能放大至均量 {vol_ratio:.1f} 倍，留意放量下殺")
+            signals.append(f"最近成交量放大到平常的 {vol_ratio:.1f} 倍，賣壓湧現要多留意")
         else:
-            signals.append(f"近期量能放大至均量 {vol_ratio:.1f} 倍，資金關注度升溫")
+            signals.append(f"最近成交量放大到平常的 {vol_ratio:.1f} 倍，市場關注度變高")
 
     score = int(max(-100, min(100, score)))
     if score >= 25:
@@ -335,57 +335,91 @@ def build_quant_report(
     bull_news = [n for n in related_news if n.sentiment == "bullish"]
     bear_news = [n for n in related_news if n.sentiment == "bearish"]
 
+    plain_bias = {
+        "偏多": "買氣較旺（偏漲）",
+        "偏空": "賣壓較重（偏跌）",
+    }.get(tech.bias, "上下整理（觀望）")
+
     if abs(pct) >= 3.0:
-        headline = f"{item.name} ({item.symbol}) {direction} {pct:+.2f}%，短線波動顯著放大（技術面{tech.bias}）"
+        headline = f"{item.name} 今天{direction} {pct:+.2f}%，波動比平常大，目前走勢屬於「{plain_bias}」"
     else:
-        headline = f"{item.name} ({item.symbol}) {direction} {pct:+.2f}%，目前技術架構呈「{tech.bias}」"
+        headline = f"{item.name} 今天{direction} {pct:+.2f}%，目前走勢屬於「{plain_bias}」"
 
     reasons: List[str] = []
     if related_news:
         top = related_news[0]
-        sent_label = "利多" if top.sentiment == "bullish" else ("利空" if top.sentiment == "bearish" else "中性")
-        reasons.append(f"焦點新聞（{sent_label}｜{top.source}）：{top.title}")
+        sent_label = "偏正面消息" if top.sentiment == "bullish" else ("偏負面消息" if top.sentiment == "bearish" else "一般消息")
+        reasons.append(f"主要新聞（{sent_label}｜{top.source}）：{top.title}")
         if len(related_news) > 1:
             second = related_news[1]
-            s2 = "利多" if second.sentiment == "bullish" else ("利空" if second.sentiment == "bearish" else "中性")
-            reasons.append(f"關聯消息（{s2}｜{second.source}）：{second.title}")
+            s2 = "偏正面消息" if second.sentiment == "bullish" else ("偏負面消息" if second.sentiment == "bearish" else "一般消息")
+            reasons.append(f"相關消息（{s2}｜{second.source}）：{second.title}")
         if bull_news or bear_news:
-            reasons.append(f"近期 {len(related_news)} 則關聯新聞情緒：偏多 {len(bull_news)} 則 / 偏空 {len(bear_news)} 則。")
+            reasons.append(f"最近 {len(related_news)} 則新聞裡，偏正面 {len(bull_news)} 則、偏負面 {len(bear_news)} 則。")
     else:
-        reasons.append("目前未偵測到單一突發重大新聞，漲跌主要由盤中量價結構與大盤情緒驅動。")
+        reasons.append("目前沒有單一重大突發新聞，主要是跟著整體市場氣氛與買賣單自然波動。")
 
     if tech.signals:
-        reasons.append(f"量價訊號：{tech.signals[0]}")
+        reasons.append(f"走勢白話看：{tech.signals[0]}")
 
-    interval_label = {"15m": "15 分", "1h": "1H", "1d": "日線"}.get(tech.interval, tech.interval.upper())
+    if tech.rsi14 >= 72:
+        heat_text = "偏熱（小心拉回）"
+    elif tech.rsi14 >= 55:
+        heat_text = "買氣偏強"
+    elif tech.rsi14 <= 28:
+        heat_text = "跌深（可能反彈）"
+    elif tech.rsi14 <= 45:
+        heat_text = "賣壓偏重"
+    else:
+        heat_text = "平穩中性"
+
+    if tech.volume_ratio >= 1.5:
+        vol_text = "交易明顯變熱鬧"
+    elif tech.volume_ratio <= 0.7:
+        vol_text = "交易偏冷清"
+    else:
+        vol_text = "和平常差不多"
+
+    interval_label = {"15m": "15 分鐘", "1h": "1 小時", "1d": "日線"}.get(tech.interval, tech.interval.upper())
     short_term_trend = (
-        f"依近 {interval_label} 技術指標綜合評分（{tech.score:+d}/100），短期情境呈現「{tech.bias}」："
-        f"偏多機率約 {bull_prob}%、區間震盪 {neutral_prob}%、偏空機率約 {bear_prob}%。"
-        f"目前價格位於 {currency} {_fmt_price(price, item.market)}，"
-        f"RSI(14)={tech.rsi14}、量能比={tech.volume_ratio:.2f}x。"
+        f"以近 {interval_label} 的走勢來看，目前屬於「{plain_bias}」："
+        f"短線往上漲的機會約 {bull_prob}%、原地晃約 {neutral_prob}%、往下跌約 {bear_prob}%。"
+        f"現在價格約 {currency} {_fmt_price(price, item.market)}，"
+        f"買氣溫度「{heat_text}」、成交熱度「{vol_text}」。"
     )
 
-    watch_levels = [
-        f"近端壓力位：{currency} {_fmt_price(tech.resistance, item.market)}（布林上軌 {_fmt_price(tech.bb_upper, item.market)}）",
-        f"多空分水嶺 (EMA20)：{currency} {_fmt_price(tech.ema20, item.market)}",
-        f"近端支撐位：{currency} {_fmt_price(tech.support, item.market)}（布林下軌 {_fmt_price(tech.bb_lower, item.market)}）",
-    ]
+    if tech.resistance > 0 and tech.support > 0:
+        watch_levels = [
+            f"天花板價（漲到這附近容易有人想賣）：{currency} {_fmt_price(tech.resistance, item.market)}",
+            f"平均成本線（站上偏強、跌破偏弱）：{currency} {_fmt_price(tech.ema20, item.market)}",
+            f"地板價（跌到這附近容易有人接手止跌）：{currency} {_fmt_price(tech.support, item.market)}",
+        ]
+    elif quote and quote.high > 0 and quote.low > 0:
+        watch_levels = [
+            f"今天高點（短線壓力參考）：{currency} {_fmt_price(quote.high, item.market)}",
+            f"今天低點（短線支撐參考）：{currency} {_fmt_price(quote.low, item.market)}",
+            "完整歷史走勢正在載入中，等幾秒按上方「重新分析」會更準確。",
+        ]
+    else:
+        watch_levels = [
+            "歷史走勢剛載入中，點上方「重新分析」即可顯示關鍵價位。",
+        ]
 
     risks = [
-        "本報告為免 Key「本地量化模式」，未結合 LLM 深層語意解讀；至設定頁填入免費 Gemini API Key 可啟用完整 AI 歸因。",
+        "這份白話摘要是依近期價格與新聞自動整理，僅供看盤參考，不代表一定會照這樣走。",
     ]
     if tech.rsi14 >= 72:
-        risks.append("RSI 已進入高檔超買區，追高需留意短線急殺回檔風險。")
+        risks.append("最近已經漲了不少，現在追高比較容易遇到突然拉回。")
     elif tech.rsi14 <= 28:
-        risks.append("RSI 落入超賣區，空方追價需防範消息面引發的急速軋空反彈。")
+        risks.append("最近跌得比較重，隨時可能因為一則消息突然急彈，也別急著一次押太多。")
     if item.market == "crypto":
-        risks.append("加密貨幣 24H 全天候交易且槓桿較高，易受宏觀利率與爆倉潮放大波動。")
+        risks.append("加密貨幣全年 24 小時都在交易，漲跌幅度比一般股票大很多，記得控管投入金額。")
     elif item.market == "forex":
-        risks.append("外匯匯率高度受各國央行利率決議、通膨數據與地緣避險情緒影響，請留意跳空風險。")
+        risks.append("匯率很容易受到央行升息／降息或國際大事影響，短線可能突然跳動。")
     elif item.market == "us":
-        risks.append("留意美股盤前/盤後流動性較低，以及 CPI / FOMC / 財報公布前後的跳空風險。")
+        risks.append("美股開盤前後、公布通膨或公司財報時，股價常會出現大幅跳動，要多留意。")
     else:
-        risks.append("台股受美股科技股夜盤、新台幣匯率與外資買賣超影響顯著。")
+        risks.append("台股容易跟著前一晚美股、台幣匯率與大戶進出一起上下波動。")
 
     forecast_series, learning = forecast_learner.generate_calibrated_forecast(
         candles or [],
@@ -452,9 +486,9 @@ def _call_gemini_sync(
     }
 
     system_instruction = (
-        "你是專業且客觀的跨市場金融資訊分析助理，請以繁體中文回答。"
-        "你只能依據提供的即時報價、技術指標與近期新聞進行歸因與短期多空情境機率評估，"
-        "絕不捏造新聞或數據，也絕不給出「建議買進/賣出/保證目標價」等投顧指令。"
+        "你是親切好懂的投資小幫手，請用繁體中文、完全白話的方式寫給「完全沒學過股票或技術分析的新手」看。"
+        "不要直接丟 RSI、MACD、EMA、布林通道、量能比等專有名詞；如果有參考這些數據，請翻譯成日常用語（例如「買氣偏熱」、「平均成本線」、「天花板價／地板價」）。"
+        "只能依據提供的即時報價、近期走勢與新聞說明，絕不捏造消息，也絕不給出「建議買進／賣出」指令。"
         "bull_prob + neutral_prob + bear_prob 必須加總等於 100。"
     )
 
@@ -525,10 +559,11 @@ async def generate_analysis_report(
             f"支撐={tech.support}, 壓力={tech.resistance}, 量化評分={tech.score}\n"
             f"訊號摘要: {'; '.join(tech.signals)}\n"
             f"近期新聞:\n{news_block}\n\n"
-            "請產生精簡、有根據、手機易讀的 JSON 分析報告："
-            "headline 一句話點出漲跌主因與目前位階；reasons 列 2-4 條具體原因；"
-            "short_term_trend 說明未來 1-3 天多空情境；watch_levels 列 2-3 個關鍵價位觀察；"
-            "risks 列 2-3 個風險提示。"
+            "請產生讓沒學過金融的人也一眼看懂的 JSON 白話報告："
+            "headline 用一句生活化的話點出今天漲跌與整體氣氛；reasons 列 2-4 條白話原因；"
+            "short_term_trend 用白話說明未來 1-3 天可能往上、盤整或往下；"
+            "watch_levels 用「天花板價／平均成本線／地板價」列 2-3 個關鍵價位觀察；"
+            "risks 列 2-3 個新手提醒事項。"
         )
         try:
             data, used_model = await asyncio.to_thread(

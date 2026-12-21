@@ -1,4 +1,4 @@
-const CACHE_NAME = "marketpulse-shell-v9";
+const CACHE_NAME = "marketpulse-shell-v10";
 const SHELL_ASSETS = [
   "/",
   "/manifest.json",
@@ -6,8 +6,8 @@ const SHELL_ASSETS = [
   "/icon-180.png",
   "/icon-192.png",
   "/icon-512.png",
-  "/static/styles.css",
-  "/static/app.js",
+  "/static/styles.css?v=1.1.0",
+  "/static/app.js?v=1.1.0",
 ];
 
 self.addEventListener("install", (event) => {

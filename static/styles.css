@@ -1369,3 +1369,33 @@ input:focus, select:focus {
   margin-top: 7px;
   font-size: 10px;
 }
+
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 8px 12px 2px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.16), rgba(34, 197, 94, 0.14));
+  border: 1px solid rgba(56, 189, 248, 0.42);
+}
+.update-banner.hidden {
+  display: none;
+}
+.update-banner-text {
+  min-width: 0;
+  flex: 1;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.update-banner-text strong {
+  color: #7dd3fc;
+}
+.update-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}

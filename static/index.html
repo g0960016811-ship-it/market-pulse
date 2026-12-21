@@ -13,7 +13,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png" />
   <title>MarketPulse 脈動行情</title>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.1.0" />
   <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js" defer></script>
 </head>
 <body class="scheme-tw">
@@ -38,6 +38,17 @@
         <button id="add-symbol-btn" class="icon-btn" title="新增自選標的" aria-label="新增標的">＋</button>
       </div>
     </header>
+
+    <div id="update-banner" class="update-banner hidden" role="status">
+      <div class="update-banner-text">
+        <strong id="update-banner-title">✨ 發現新版本</strong>
+        <div id="update-banner-notes" class="muted small"></div>
+      </div>
+      <div class="update-banner-actions">
+        <button id="update-apply-btn" class="pill-btn" type="button">立即更新</button>
+        <button id="update-close-btn" class="icon-btn small-icon" type="button" aria-label="關閉">✕</button>
+      </div>
+    </div>
 
     <!-- Main Content Area -->
     <main class="content">
@@ -354,6 +365,6 @@
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
 
-  <script src="/static/app.js" defer></script>
+  <script src="/static/app.js?v=1.1.0" defer></script>
 </body>
 </html>
