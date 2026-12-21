@@ -1,0 +1,23 @@
+name: Keep Cloud Alive
+
+on:
+  schedule:
+    - cron: "0 */4 * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping cloud health endpoint
+        env:
+          CLOUD_APP_URL: ${{ vars.CLOUD_APP_URL }}
+        run: |
+          if [ -z "$CLOUD_APP_URL" ]; then
+            echo "CLOUD_APP_URL is not set; skipping keep-alive ping."
+            exit 0
+          fi
+          URL="${CLOUD_APP_URL%/}/api/health"
+          echo "Pinging $URL"
+          curl -fsSL --retry 3 --retry-delay 10 --max-time 60 "$URL"
+          echo ""

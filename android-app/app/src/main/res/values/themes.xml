@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MarketPulse" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/mp_bg</item>
+        <item name="android:statusBarColor">@color/mp_bg</item>
+        <item name="android:navigationBarColor">@color/mp_bg</item>
+        <item name="android:colorBackground">@color/mp_bg</item>
+        <item name="colorPrimary">@color/mp_accent</item>
+        <item name="colorAccent">@color/mp_accent</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

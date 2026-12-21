@@ -1,0 +1,13 @@
+.venv
+.git
+.github
+android-app
+dist
+data/*.sqlite
+data/*.sqlite-*
+data/watchlist.json
+.env
+__pycache__
+*.pyc
+*.pyo
+.DS_Store

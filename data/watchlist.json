@@ -1,0 +1,817 @@
+[
+  {
+    "symbol": "BTCUSDT",
+    "market": "crypto",
+    "name": "比特幣",
+    "currency": "USD",
+    "is_etf": false,
+    "keywords": [
+      "BTC",
+      "Bitcoin",
+      "比特幣"
+    ]
+  },
+  {
+    "symbol": "ETHUSDT",
+    "market": "crypto",
+    "name": "以太幣",
+    "currency": "USD",
+    "is_etf": false,
+    "keywords": [
+      "ETH",
+      "Ethereum",
+      "以太幣",
+      "以太坊"
+    ]
+  },
+  {
+    "symbol": "SOLUSDT",
+    "market": "crypto",
+    "name": "Solana",
+    "currency": "USD",
+    "is_etf": false,
+    "keywords": [
+      "SOL",
+      "Solana",
+      "索拉納"
+    ]
+  },
+  {
+    "symbol": "XRPUSDT",
+    "market": "crypto",
+    "name": "瑞波幣",
+    "currency": "USD",
+    "is_etf": false,
+    "keywords": [
+      "XRP",
+      "Ripple",
+      "瑞波"
+    ]
+  },
+  {
+    "symbol": "DOGEUSDT",
+    "market": "crypto",
+    "name": "狗狗幣",
+    "currency": "USD",
+    "is_etf": false,
+    "keywords": [
+      "DOGE",
+      "Dogecoin",
+      "狗狗幣"
+    ]
+  },
+  {
+    "symbol": "NVDA",
+    "market": "us",
+    "name": "輝達",
+    "currency": "USD",
+    "is_etf": false,
+    "keywords": [
+      "NVDA",
+      "Nvidia",
+      "輝達",
+      "NVIDIA"
+    ]
+  },
+  {
+    "symbol": "AAPL",
+    "market": "us",
+    "name": "蘋果",
+    "currency": "USD",
+    "is_etf": false,
+    "keywords": [
+      "AAPL",
+      "Apple",
+      "蘋果",
+      "iPhone"
+    ]
+  },
+  {
+    "symbol": "TSLA",
+    "market": "us",
+    "name": "特斯拉",
+    "currency": "USD",
+    "is_etf": false,
+    "keywords": [
+      "TSLA",
+      "Tesla",
+      "特斯拉"
+    ]
+  },
+  {
+    "symbol": "MSFT",
+    "market": "us",
+    "name": "微軟",
+    "currency": "USD",
+    "is_etf": false,
+    "keywords": [
+      "MSFT",
+      "Microsoft",
+      "微軟"
+    ]
+  },
+  {
+    "symbol": "QQQ",
+    "market": "us",
+    "name": "納斯達克100 ETF",
+    "currency": "USD",
+    "is_etf": true,
+    "keywords": [
+      "QQQ",
+      "Nasdaq",
+      "那斯達克",
+      "納斯達克"
+    ]
+  },
+  {
+    "symbol": "SPY",
+    "market": "us",
+    "name": "標普500 ETF",
+    "currency": "USD",
+    "is_etf": true,
+    "keywords": [
+      "SPY",
+      "S&P 500",
+      "標普500",
+      "標普"
+    ]
+  },
+  {
+    "symbol": "2330",
+    "market": "tw",
+    "name": "台積電",
+    "currency": "TWD",
+    "is_etf": false,
+    "keywords": [
+      "2330",
+      "台積電",
+      "TSMC"
+    ]
+  },
+  {
+    "symbol": "2317",
+    "market": "tw",
+    "name": "鴻海",
+    "currency": "TWD",
+    "is_etf": false,
+    "keywords": [
+      "2317",
+      "鴻海",
+      "Foxconn"
+    ]
+  },
+  {
+    "symbol": "2454",
+    "market": "tw",
+    "name": "聯發科",
+    "currency": "TWD",
+    "is_etf": false,
+    "keywords": [
+      "2454",
+      "聯發科",
+      "MediaTek"
+    ]
+  },
+  {
+    "symbol": "0050",
+    "market": "tw",
+    "name": "元大台灣50",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "0050",
+      "元大台灣50",
+      "台灣50"
+    ]
+  },
+  {
+    "symbol": "2308",
+    "market": "tw",
+    "name": "台達電",
+    "currency": "TWD",
+    "is_etf": false,
+    "keywords": [
+      "2308",
+      "台達電",
+      "Delta"
+    ]
+  },
+  {
+    "symbol": "VOO",
+    "market": "us",
+    "name": "Vanguard 標普500",
+    "currency": "USD",
+    "is_etf": true,
+    "keywords": [
+      "VOO",
+      "Vanguard",
+      "標普500"
+    ]
+  },
+  {
+    "symbol": "VTI",
+    "market": "us",
+    "name": "全美股市 ETF",
+    "currency": "USD",
+    "is_etf": true,
+    "keywords": [
+      "VTI",
+      "Total Stock",
+      "全美股市"
+    ]
+  },
+  {
+    "symbol": "VT",
+    "market": "us",
+    "name": "全世界股市 ETF",
+    "currency": "USD",
+    "is_etf": true,
+    "keywords": [
+      "VT",
+      "Total World",
+      "全世界股市"
+    ]
+  },
+  {
+    "symbol": "QQQM",
+    "market": "us",
+    "name": "納斯達克100 迷你",
+    "currency": "USD",
+    "is_etf": true,
+    "keywords": [
+      "QQQM",
+      "Nasdaq 100",
+      "那斯達克"
+    ]
+  },
+  {
+    "symbol": "DIA",
+    "market": "us",
+    "name": "道瓊工業 ETF",
+    "currency": "USD",
+    "is_etf": true,
+    "keywords": [
+      "DIA",
+      "Dow Jones",
+      "道瓊"
+    ]
+  },
+  {
+    "symbol": "IWM",
+    "market": "us",
+    "name": "羅素2000 小型股",
+    "currency": "USD",
+    "is_etf": true,
+    "keywords": [
+      "IWM",
+      "Russell 2000",
+      "羅素2000"
+    ]
+  },
+  {
+    "symbol": "SOXX",
+    "market": "us",
+    "name": "費城半導體 ETF",
+    "currency": "USD",
+    "is_etf": true,
+    "keywords": [
+      "SOXX",
+      "Semiconductor",
+      "費半"
+    ]
+  },
+  {
+    "symbol": "SMH",
+    "market": "us",
+    "name": "VanEck 半導體",
+    "currency": "USD",
+    "is_etf": true,
+    "keywords": [
+      "SMH",
+      "Semiconductor",
+      "半導體"
+    ]
+  },
+  {
+    "symbol": "XLK",
+    "market": "us",
+    "name": "美國科技 ETF",
+    "currency": "USD",
+    "is_etf": true,
+    "keywords": [
+      "XLK",
+      "Tech Select",
+      "美國科技"
+    ]
+  },
+  {
+    "symbol": "TQQQ",
+    "market": "us",
+    "name": "3倍做多納指",
+    "currency": "USD",
+    "is_etf": true,
+    "keywords": [
+      "TQQQ",
+      "3x Nasdaq",
+      "正3"
+    ]
+  },
+  {
+    "symbol": "SOXL",
+    "market": "us",
+    "name": "3倍做多半導體",
+    "currency": "USD",
+    "is_etf": true,
+    "keywords": [
+      "SOXL",
+      "3x Semiconductor"
+    ]
+  },
+  {
+    "symbol": "ARKK",
+    "market": "us",
+    "name": "方舟創新 ETF",
+    "currency": "USD",
+    "is_etf": true,
+    "keywords": [
+      "ARKK",
+      "ARK",
+      "方舟"
+    ]
+  },
+  {
+    "symbol": "SCHD",
+    "market": "us",
+    "name": "美國紅利股息 ETF",
+    "currency": "USD",
+    "is_etf": true,
+    "keywords": [
+      "SCHD",
+      "Dividend",
+      "紅利股息"
+    ]
+  },
+  {
+    "symbol": "TLT",
+    "market": "us",
+    "name": "美國20年公債 ETF",
+    "currency": "USD",
+    "is_etf": true,
+    "keywords": [
+      "TLT",
+      "20+ Year Treasury",
+      "美債"
+    ]
+  },
+  {
+    "symbol": "GLD",
+    "market": "us",
+    "name": "黃金現貨 ETF",
+    "currency": "USD",
+    "is_etf": true,
+    "keywords": [
+      "GLD",
+      "Gold",
+      "黃金"
+    ]
+  },
+  {
+    "symbol": "SLV",
+    "market": "us",
+    "name": "白銀現貨 ETF",
+    "currency": "USD",
+    "is_etf": true,
+    "keywords": [
+      "SLV",
+      "Silver",
+      "白銀"
+    ]
+  },
+  {
+    "symbol": "IBIT",
+    "market": "us",
+    "name": "貝萊德比特幣現貨 ETF",
+    "currency": "USD",
+    "is_etf": true,
+    "keywords": [
+      "IBIT",
+      "BlackRock Bitcoin",
+      "比特幣ETF"
+    ]
+  },
+  {
+    "symbol": "006208",
+    "market": "tw",
+    "name": "富邦台50",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "006208",
+      "富邦台50"
+    ]
+  },
+  {
+    "symbol": "00631L",
+    "market": "tw",
+    "name": "元大台灣50正2",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "00631L",
+      "正2",
+      "元大台灣50正2"
+    ]
+  },
+  {
+    "symbol": "00922",
+    "market": "tw",
+    "name": "國泰台灣領袖50",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "00922",
+      "國泰台灣領袖50"
+    ]
+  },
+  {
+    "symbol": "00923",
+    "market": "tw",
+    "name": "群益台ESG低碳50",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "00923",
+      "群益台ESG低碳50"
+    ]
+  },
+  {
+    "symbol": "0056",
+    "market": "tw",
+    "name": "元大高股息",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "0056",
+      "元大高股息",
+      "高股息"
+    ]
+  },
+  {
+    "symbol": "00878",
+    "market": "tw",
+    "name": "國泰永續高股息",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "00878",
+      "國泰永續高股息",
+      "永續高股息"
+    ]
+  },
+  {
+    "symbol": "00919",
+    "market": "tw",
+    "name": "群益台灣精選高息",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "00919",
+      "群益台灣精選高息"
+    ]
+  },
+  {
+    "symbol": "00929",
+    "market": "tw",
+    "name": "復華台灣科技優息",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "00929",
+      "復華台灣科技優息"
+    ]
+  },
+  {
+    "symbol": "00940",
+    "market": "tw",
+    "name": "元大台灣價值高息",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "00940",
+      "元大台灣價值高息"
+    ]
+  },
+  {
+    "symbol": "00713",
+    "market": "tw",
+    "name": "元大台灣高息低波",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "00713",
+      "元大台灣高息低波"
+    ]
+  },
+  {
+    "symbol": "00915",
+    "market": "tw",
+    "name": "凱基優選高股息30",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "00915",
+      "凱基優選高股息30"
+    ]
+  },
+  {
+    "symbol": "00918",
+    "market": "tw",
+    "name": "大華優利高填息30",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "00918",
+      "大華優利高填息30"
+    ]
+  },
+  {
+    "symbol": "00939",
+    "market": "tw",
+    "name": "統一台灣高息動能",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "00939",
+      "統一台灣高息動能"
+    ]
+  },
+  {
+    "symbol": "00757",
+    "market": "tw",
+    "name": "統一FANG+",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "00757",
+      "統一FANG+"
+    ]
+  },
+  {
+    "symbol": "00830",
+    "market": "tw",
+    "name": "國泰費城半導體",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "00830",
+      "國泰費城半導體"
+    ]
+  },
+  {
+    "symbol": "00881",
+    "market": "tw",
+    "name": "國泰台灣5G+",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "00881",
+      "國泰台灣5G+"
+    ]
+  },
+  {
+    "symbol": "00891",
+    "market": "tw",
+    "name": "中信關鍵半導體",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "00891",
+      "中信關鍵半導體"
+    ]
+  },
+  {
+    "symbol": "00662",
+    "market": "tw",
+    "name": "富邦NASDAQ",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "00662",
+      "富邦NASDAQ"
+    ]
+  },
+  {
+    "symbol": "00646",
+    "market": "tw",
+    "name": "元大S&P500",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "00646",
+      "元大S&P500"
+    ]
+  },
+  {
+    "symbol": "00679B",
+    "market": "tw",
+    "name": "元大美債20年",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "00679B",
+      "元大美債20年",
+      "美債"
+    ]
+  },
+  {
+    "symbol": "00687B",
+    "market": "tw",
+    "name": "國泰20年美債",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "00687B",
+      "國泰20年美債",
+      "美債"
+    ]
+  },
+  {
+    "symbol": "00937B",
+    "market": "tw",
+    "name": "群益ESG投等債20+",
+    "currency": "TWD",
+    "is_etf": true,
+    "keywords": [
+      "00937B",
+      "群益ESG投等債20+",
+      "投等債"
+    ]
+  },
+  {
+    "symbol": "USDTWD",
+    "market": "forex",
+    "name": "美元/台幣",
+    "currency": "TWD",
+    "is_etf": false,
+    "keywords": [
+      "USD/TWD",
+      "USDTWD",
+      "美元",
+      "美金",
+      "新台幣",
+      "台幣"
+    ]
+  },
+  {
+    "symbol": "JPYTWD",
+    "market": "forex",
+    "name": "日圓/台幣",
+    "currency": "TWD",
+    "is_etf": false,
+    "keywords": [
+      "JPY",
+      "JPYTWD",
+      "日圓",
+      "日幣",
+      "Yen",
+      "BOJ",
+      "日銀"
+    ]
+  },
+  {
+    "symbol": "EURTWD",
+    "market": "forex",
+    "name": "歐元/台幣",
+    "currency": "TWD",
+    "is_etf": false,
+    "keywords": [
+      "EUR",
+      "EURTWD",
+      "歐元",
+      "ECB",
+      "歐洲央行"
+    ]
+  },
+  {
+    "symbol": "GBPTWD",
+    "market": "forex",
+    "name": "英鎊/台幣",
+    "currency": "TWD",
+    "is_etf": false,
+    "keywords": [
+      "GBP",
+      "GBPTWD",
+      "英鎊",
+      "BOE",
+      "英國央行"
+    ]
+  },
+  {
+    "symbol": "AUDTWD",
+    "market": "forex",
+    "name": "澳幣/台幣",
+    "currency": "TWD",
+    "is_etf": false,
+    "keywords": [
+      "AUD",
+      "AUDTWD",
+      "澳幣",
+      "澳元",
+      "RBA"
+    ]
+  },
+  {
+    "symbol": "CNYTWD",
+    "market": "forex",
+    "name": "人民幣/台幣",
+    "currency": "TWD",
+    "is_etf": false,
+    "keywords": [
+      "CNY",
+      "CNH",
+      "CNYTWD",
+      "人民幣",
+      "人行",
+      "RMB"
+    ]
+  },
+  {
+    "symbol": "HKDTWD",
+    "market": "forex",
+    "name": "港幣/台幣",
+    "currency": "TWD",
+    "is_etf": false,
+    "keywords": [
+      "HKD",
+      "HKDTWD",
+      "港幣",
+      "港元"
+    ]
+  },
+  {
+    "symbol": "KRWTWD",
+    "market": "forex",
+    "name": "韓元/台幣",
+    "currency": "TWD",
+    "is_etf": false,
+    "keywords": [
+      "KRW",
+      "KRWTWD",
+      "韓元",
+      "韓圓",
+      "韓圜"
+    ]
+  },
+  {
+    "symbol": "SGDTWD",
+    "market": "forex",
+    "name": "新幣/台幣",
+    "currency": "TWD",
+    "is_etf": false,
+    "keywords": [
+      "SGD",
+      "SGDTWD",
+      "新幣",
+      "新加坡幣"
+    ]
+  },
+  {
+    "symbol": "CHFTWD",
+    "market": "forex",
+    "name": "瑞郎/台幣",
+    "currency": "TWD",
+    "is_etf": false,
+    "keywords": [
+      "CHF",
+      "CHFTWD",
+      "瑞郎",
+      "瑞士法郎"
+    ]
+  },
+  {
+    "symbol": "CADTWD",
+    "market": "forex",
+    "name": "加幣/台幣",
+    "currency": "TWD",
+    "is_etf": false,
+    "keywords": [
+      "CAD",
+      "CADTWD",
+      "加幣",
+      "加元"
+    ]
+  },
+  {
+    "symbol": "EURUSD",
+    "market": "forex",
+    "name": "歐元/美元",
+    "currency": "USD",
+    "is_etf": false,
+    "keywords": [
+      "EUR/USD",
+      "EURUSD",
+      "歐元",
+      "美元"
+    ]
+  }
+]

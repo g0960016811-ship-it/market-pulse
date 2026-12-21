@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: market-pulse
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: "7860"
+      - key: DATA_DIR
+        value: /app/data

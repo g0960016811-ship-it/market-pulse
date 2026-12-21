@@ -1,0 +1,15 @@
+.venv/
+.env
+data/*.sqlite
+data/*.sqlite-*
+__pycache__/
+*.pyc
+*.pyo
+dist/
+android-app/.gradle/
+android-app/app/build/
+android-app/build/
+android-app/local.properties
+*.jks
+*.keystore
+.DS_Store

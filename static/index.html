@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#090d16" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="脈動行情" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png" />
+  <title>MarketPulse 脈動行情</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js" defer></script>
+</head>
+<body class="scheme-tw">
+  <div id="app">
+    <!-- Sticky Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="/icon.svg" alt="MarketPulse" class="brand-icon" />
+        <div>
+          <div class="brand-title">脈動行情</div>
+          <div class="brand-sub">
+            <span id="ws-dot" class="ws-dot offline"></span>
+            <span id="ws-label">連線中…</span>
+          </div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <div id="currency-switch" class="cur-switch" role="group" aria-label="幣別介面切換">
+          <button class="cur-opt active" data-cur="TWD" type="button">台幣</button>
+          <button class="cur-opt" data-cur="USD" type="button">美金</button>
+        </div>
+        <button id="add-symbol-btn" class="icon-btn" title="新增自選標的" aria-label="新增標的">＋</button>
+      </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="content">
+      <!-- Markets Tab -->
+      <section id="tab-markets" class="tab-panel active">
+        <div class="fx-ticker" id="fx-ticker">
+          <span>USD/TWD <strong id="ticker-usdtwd">--</strong></span>
+          <span>USDT/TWD <strong id="ticker-usdttwd">--</strong></span>
+        </div>
+
+        <div id="movers-bar" class="movers-bar hidden"></div>
+
+        <div class="toolbar-search">
+          <input id="search-input" class="search-input" type="search" placeholder="搜尋或新增任意股/ETF（如 00919、JEPQ）" autocomplete="off" />
+          <select id="sort-select" class="sort-select" aria-label="排序方式">
+            <option value="default">置頂優先</option>
+            <option value="gain">漲幅高→低</option>
+            <option value="loss">跌幅高→低</option>
+          </select>
+          <button id="force-refresh-btn" class="icon-btn small-icon" title="立即刷新行情與新聞" aria-label="立即刷新">↻</button>
+        </div>
+
+        <div class="chip-row" id="market-filters">
+          <button class="chip active" data-market="all">全部</button>
+          <button class="chip" data-market="starred">★ 自選</button>
+          <button class="chip" data-market="etf">ETF</button>
+          <button class="chip" data-market="us">美股</button>
+          <button class="chip" data-market="tw">台股</button>
+          <button class="chip" data-market="crypto">幣圈</button>
+          <button class="chip" data-market="forex">外匯</button>
+        </div>
+
+        <div id="quote-list" class="quote-list">
+          <div class="skeleton-card">正在接收即時行情…</div>
+        </div>
+        <div id="remote-search-area" class="remote-search-area hidden"></div>
+      </section>
+
+      <!-- News Tab -->
+      <section id="tab-news" class="tab-panel">
+        <div class="section-head">
+          <h2>近期影響新聞</h2>
+          <button id="refresh-news-btn" class="ghost-btn">重新整理</button>
+        </div>
+        <div class="chip-row" id="news-filters">
+          <button class="chip active" data-market="all">全部</button>
+          <button class="chip" data-market="us">美股</button>
+          <button class="chip" data-market="tw">台股</button>
+          <button class="chip" data-market="crypto">幣圈</button>
+          <button class="chip" data-market="forex">外匯</button>
+        </div>
+        <div id="news-pref-bar" class="news-pref-bar hidden"></div>
+        <div id="news-list" class="news-list">
+          <div class="skeleton-card">載入新聞中…</div>
+        </div>
+      </section>
+
+      <!-- Converter Tab -->
+      <section id="tab-convert" class="tab-panel">
+        <div class="section-head">
+          <h2>即時幣值換算</h2>
+          <span class="muted small" id="fx-updated-label">--</span>
+        </div>
+        <div class="card converter-card">
+          <label class="field-label">換算金額</label>
+          <div class="convert-row">
+            <input id="conv-amount" type="number" inputmode="decimal" step="any" min="0" value="1" />
+            <select id="conv-from">
+              <optgroup label="外幣 / 外匯">
+                <option value="USD" selected>USD (美金)</option>
+                <option value="TWD">TWD (台幣)</option>
+                <option value="JPY">JPY (日圓)</option>
+                <option value="EUR">EUR (歐元)</option>
+                <option value="GBP">GBP (英鎊)</option>
+                <option value="AUD">AUD (澳幣)</option>
+                <option value="CNY">CNY (人民幣)</option>
+                <option value="HKD">HKD (港幣)</option>
+                <option value="KRW">KRW (韓元)</option>
+                <option value="SGD">SGD (新幣)</option>
+                <option value="CHF">CHF (瑞郎)</option>
+                <option value="CAD">CAD (加幣)</option>
+              </optgroup>
+              <optgroup label="加密貨幣">
+                <option value="BTC">BTC</option>
+                <option value="ETH">ETH</option>
+                <option value="SOL">SOL</option>
+                <option value="USDT">USDT</option>
+              </optgroup>
+              <optgroup id="conv-from-stocks" label="追蹤股票 / ETF"></optgroup>
+            </select>
+          </div>
+          <div class="swap-row">
+            <button id="conv-swap-btn" class="swap-btn" aria-label="互換幣別">⇅ 互換</button>
+          </div>
+          <label class="field-label">換算結果</label>
+          <div class="convert-row">
+            <div id="conv-result" class="convert-result">--</div>
+            <select id="conv-to">
+              <optgroup label="外幣 / 外匯">
+                <option value="TWD" selected>TWD (台幣)</option>
+                <option value="USD">USD (美金)</option>
+                <option value="JPY">JPY (日圓)</option>
+                <option value="EUR">EUR (歐元)</option>
+                <option value="GBP">GBP (英鎊)</option>
+                <option value="AUD">AUD (澳幣)</option>
+                <option value="CNY">CNY (人民幣)</option>
+                <option value="HKD">HKD (港幣)</option>
+                <option value="KRW">KRW (韓元)</option>
+                <option value="SGD">SGD (新幣)</option>
+                <option value="CHF">CHF (瑞郎)</option>
+                <option value="CAD">CAD (加幣)</option>
+              </optgroup>
+              <optgroup label="加密貨幣">
+                <option value="USDT">USDT</option>
+                <option value="BTC">BTC</option>
+                <option value="ETH">ETH</option>
+                <option value="SOL">SOL</option>
+              </optgroup>
+              <optgroup id="conv-to-stocks" label="追蹤股票 / ETF"></optgroup>
+            </select>
+          </div>
+          <div class="convert-meta" id="conv-rate-line">--</div>
+          <div class="quick-amounts">
+            <button class="chip" data-amt="1">1</button>
+            <button class="chip" data-amt="100">100</button>
+            <button class="chip" data-amt="1000">1,000</button>
+            <button class="chip" data-amt="10000">10,000</button>
+          </div>
+        </div>
+
+        <h3 class="subhead">即時匯率看板</h3>
+        <div id="fx-grid" class="fx-grid"></div>
+      </section>
+
+      <!-- Settings Tab -->
+      <section id="tab-settings" class="tab-panel">
+        <div class="section-head">
+          <h2>設定與免費升級</h2>
+        </div>
+
+        <div class="card">
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">漲跌配色</div>
+              <div class="muted small">台股習慣紅漲綠跌，美股習慣綠漲紅跌</div>
+            </div>
+            <button id="color-scheme-btn" class="pill-btn">紅漲綠跌</button>
+          </div>
+          <div class="setting-divider"></div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">到價瀏覽器通知</div>
+              <div class="muted small">觸發目標價時同步跳出系統通知</div>
+            </div>
+            <button id="notify-perm-btn" class="pill-btn">啟用通知</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">資料來源狀態</h3>
+          <div id="feed-status-list" class="status-list"></div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">選填免費 API Keys（即時生效）</h3>
+          <p class="muted small">留空即可使用免 Key 即時行情與本地量化分析。填入後按儲存會立即升級連線，不需重啟。</p>
+
+          <label class="field-label">Gemini API Key <span id="status-gemini" class="badge"></span></label>
+          <input id="key-gemini" type="password" placeholder="貼上免費 Google AI Studio Key" autocomplete="off" />
+          <div class="hint-line">啟用 AI 深度漲跌歸因與趨勢摘要（aistudio.google.com/apikey）</div>
+
+          <label class="field-label">Finnhub API Key <span id="status-finnhub" class="badge"></span></label>
+          <input id="key-finnhub" type="password" placeholder="貼上免費 Finnhub Key" autocomplete="off" />
+          <div class="hint-line">升級美股 WebSocket 秒級即時報價與公司新聞（finnhub.io）</div>
+
+          <label class="field-label">Fugle 富果 API Key <span id="status-fugle" class="badge"></span></label>
+          <input id="key-fugle" type="password" placeholder="貼上免費 Fugle Key" autocomplete="off" />
+          <div class="hint-line">升級台股盤中即時報價（developer.fugle.tw）</div>
+
+          <div class="btn-row">
+            <button id="save-keys-btn" class="primary-btn">儲存並套用設定</button>
+            <button id="clear-keys-btn" class="ghost-btn danger">清除全部 Key</button>
+          </div>
+          <div id="settings-msg" class="feedback-msg"></div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">手機開啟與安裝成 App</h3>
+          <p class="muted small">使用以下網址即可在 iPhone / Android 加入主畫面，或直接下載 Android 安裝檔 (.apk)：</p>
+          <div id="lan-urls" class="lan-box">讀取中…</div>
+          <button id="pwa-install-btn" class="primary-btn" type="button" style="margin: 10px 0 6px;">安裝成桌面 App</button>
+          <a id="apk-download-link" class="ghost-btn" href="https://github.com/g0960016811-ship-it/market-pulse/releases/latest/download/MarketPulse.apk" target="_blank" rel="noopener" style="display:inline-block;text-align:center;text-decoration:none;margin-bottom:8px;">下載 Android 安裝檔 (.apk)</a>
+          <ul class="install-steps muted small">
+            <li><strong>iPhone (Safari)：</strong>點下方「分享」→「加入主畫面」</li>
+            <li><strong>Android (Chrome)：</strong>點上方「安裝成桌面 App」或右上「⋮」→「安裝應用程式」</li>
+          </ul>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Tab Navigation -->
+    <nav class="tabbar">
+      <button class="tab-btn active" data-tab="markets">
+        <span class="tab-icon">📈</span><span>行情</span>
+      </button>
+      <button class="tab-btn" data-tab="news">
+        <span class="tab-icon">📰</span><span>新聞</span>
+      </button>
+      <button class="tab-btn" data-tab="convert">
+        <span class="tab-icon">💱</span><span>換算</span>
+      </button>
+      <button class="tab-btn" data-tab="settings">
+        <span class="tab-icon">⚙️</span><span>設定</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Detail & AI Analysis Bottom Sheet -->
+  <div id="detail-backdrop" class="sheet-backdrop hidden">
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <div>
+          <div class="sheet-title-row">
+            <h2 id="detail-name">--</h2>
+            <span id="detail-symbol" class="sym-badge">--</span>
+            <span id="detail-session" class="session-badge">--</span>
+          </div>
+          <div class="sheet-price-row">
+            <strong id="detail-price" class="detail-price">--</strong>
+            <span id="detail-change" class="detail-change">--</span>
+          </div>
+          <div id="detail-converted" class="muted small"></div>
+        </div>
+        <div class="sheet-head-actions">
+          <button id="detail-delete-btn" class="ghost-btn danger" title="從自選移除">移除</button>
+          <button id="detail-close-btn" class="icon-btn" aria-label="關閉">✕</button>
+        </div>
+      </div>
+
+      <div class="sheet-body">
+        <div class="chart-toolbar">
+          <div class="chip-row compact" id="interval-tabs">
+            <button class="chip" data-interval="15m">15m</button>
+            <button class="chip active" data-interval="1h">1H</button>
+            <button class="chip" data-interval="1d">1D</button>
+          </div>
+          <button id="refresh-analysis-btn" class="ghost-btn">✨ 重新分析</button>
+        </div>
+
+        <div id="chart-legend" class="chart-legend">
+          <div class="legend-items">
+            <span class="legend-item"><span class="swatch-real"></span>真實 K 線</span>
+            <span class="legend-item"><span class="swatch-forecast"></span>預測趨勢</span>
+          </div>
+          <div class="legend-toggles">
+            <button id="toggle-forecast-btn" class="legend-toggle active" type="button">預測線</button>
+            <button id="toggle-levels-btn" class="legend-toggle" type="button">價位線</button>
+          </div>
+        </div>
+
+        <div id="chart-container" class="chart-box">
+          <div id="lw-chart" class="lw-chart"></div>
+          <canvas id="fallback-canvas" class="fallback-canvas hidden"></canvas>
+          <div id="chart-loading" class="chart-loading">載入 K 線中…</div>
+        </div>
+
+        <div id="chart-levels-strip" class="chart-levels-strip hidden"></div>
+
+        <div class="alert-box">
+          <div class="alert-row">
+            <select id="alert-cond" class="alert-cond" aria-label="提醒條件">
+              <option value="above">高於</option>
+              <option value="below">低於</option>
+            </select>
+            <input id="alert-price" type="number" inputmode="decimal" step="any" placeholder="輸入目標價設定提醒" />
+            <button id="add-alert-btn" class="pill-btn">提醒</button>
+          </div>
+          <div id="alert-list" class="alert-list"></div>
+        </div>
+
+        <div id="analysis-area" class="analysis-area">
+          <div class="skeleton-card">分析即時量價與新聞中…</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Watchlist Modal -->
+  <div id="add-modal-backdrop" class="sheet-backdrop hidden">
+    <div class="sheet modal-small" role="dialog" aria-modal="true">
+      <div class="sheet-header">
+        <h2>新增自選標的</h2>
+        <button id="add-modal-close" class="icon-btn" aria-label="關閉">✕</button>
+      </div>
+      <div class="sheet-body">
+        <label class="field-label">市場</label>
+        <select id="new-market">
+          <option value="us">美股（例：AMD、GOOGL、JEPQ）</option>
+          <option value="tw">台股 / ETF（例：2603、00933B）</option>
+          <option value="crypto">加密貨幣（例：BNB、AVAX、ADA）</option>
+          <option value="forex">外匯 / 外幣（例：JPYTWD、EURTWD）</option>
+        </select>
+        <label class="field-label">代碼或名稱搜尋（支援全市場台股/美股/ETF）</label>
+        <input id="new-symbol" type="text" placeholder="輸入代碼或名稱，如 JEPQ、00933B、AMD、BNB" autocomplete="off" />
+        <div id="modal-search-results" class="remote-search-list hidden"></div>
+        <label class="field-label">顯示名稱（選填）</label>
+        <input id="new-name" type="text" placeholder="例如：超微、長榮" />
+        <button id="confirm-add-btn" class="primary-btn">加入追蹤清單</button>
+        <div id="add-error-msg" class="feedback-msg error"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
