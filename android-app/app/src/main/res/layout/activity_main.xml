@@ -18,6 +18,15 @@
 
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
+    <ProgressBar
+        android:id="@+id/topProgress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="3dp"
+        android:indeterminate="true"
+        android:indeterminateTint="@color/mp_accent"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/statusOverlay"
         android:layout_width="match_parent"
@@ -26,7 +35,7 @@
         android:gravity="center"
         android:orientation="vertical"
         android:padding="28dp"
-        android:visibility="visible">
+        android:visibility="gone">
 
         <ImageView
             android:layout_width="84dp"

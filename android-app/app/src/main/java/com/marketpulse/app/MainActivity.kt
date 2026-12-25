@@ -19,6 +19,7 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -30,6 +31,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var swipeRefresh: SwipeRefreshLayout
     private lateinit var webView: WebView
+    private lateinit var topProgress: ProgressBar
     private lateinit var statusOverlay: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var retryButton: Button
@@ -37,7 +39,10 @@ class MainActivity : AppCompatActivity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var autoRetryRunnable: Runnable? = null
+    private var showProgressRunnable: Runnable? = null
+    private var slowLoadRunnable: Runnable? = null
     private var hasMainFrameError = false
+    private var hasCommittedPage = false
     private var lastBackPressMs = 0L
     private var currentServerUrl = ""
 
@@ -52,6 +57,7 @@ class MainActivity : AppCompatActivity() {
 
         swipeRefresh = findViewById(R.id.swipeRefresh)
         webView = findViewById(R.id.webView)
+        topProgress = findViewById(R.id.topProgress)
         statusOverlay = findViewById(R.id.statusOverlay)
         statusText = findViewById(R.id.statusText)
         retryButton = findViewById(R.id.retryButton)
@@ -130,11 +136,24 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                super.onPageCommitVisible(view, url)
+                if (!hasMainFrameError && url != null && url != "about:blank") {
+                    hasCommittedPage = true
+                    cancelLoadTimers()
+                    topProgress.visibility = View.GONE
+                    statusOverlay.visibility = View.GONE
+                }
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 swipeRefresh.isRefreshing = false
                 if (!hasMainFrameError && url != null && url != "about:blank") {
+                    hasCommittedPage = true
                     cancelAutoRetry()
+                    cancelLoadTimers()
+                    topProgress.visibility = View.GONE
                     statusOverlay.visibility = View.GONE
                 }
             }
@@ -147,6 +166,8 @@ class MainActivity : AppCompatActivity() {
                 super.onReceivedError(view, request, error)
                 if (request?.isForMainFrame == true) {
                     hasMainFrameError = true
+                    cancelLoadTimers()
+                    topProgress.visibility = View.GONE
                     swipeRefresh.isRefreshing = false
                     showOverlay(
                         "目前無法連線至伺服器，可能正在喚醒中。\n將於 5 秒後自動重試…",
@@ -165,6 +186,8 @@ class MainActivity : AppCompatActivity() {
                 val status = errorResponse?.statusCode ?: return
                 if (request?.isForMainFrame == true && status >= 500) {
                     hasMainFrameError = true
+                    cancelLoadTimers()
+                    topProgress.visibility = View.GONE
                     swipeRefresh.isRefreshing = false
                     showOverlay(
                         "雲端主機啟動中（HTTP $status）。\n將於 5 秒後自動重試…",
@@ -203,8 +226,53 @@ class MainActivity : AppCompatActivity() {
         }
         currentServerUrl = normalized
         hasMainFrameError = false
-        showOverlay("正在連線至雲端主機…", showButtons = false)
+        hasCommittedPage = false
+        statusOverlay.visibility = View.GONE
+        cancelLoadTimers()
+
+        val progressTask = Runnable {
+            if (!isFinishing && !isDestroyed && !hasCommittedPage && !hasMainFrameError) {
+                topProgress.visibility = View.VISIBLE
+            }
+        }
+        val slowTask = Runnable {
+            if (!isFinishing && !isDestroyed && !hasCommittedPage && !hasMainFrameError) {
+                showOverlay("雲端主機喚醒中，請稍候…", showButtons = true)
+            }
+        }
+        showProgressRunnable = progressTask
+        slowLoadRunnable = slowTask
+        mainHandler.postDelayed(progressTask, 250L)
+        mainHandler.postDelayed(slowTask, 9000L)
+
+        prewarmServer(normalized)
         webView.loadUrl(normalized)
+    }
+
+    private fun prewarmServer(baseUrl: String) {
+        Thread {
+            runCatching {
+                val url = java.net.URL("${baseUrl.trimEnd('/')}/api/health")
+                val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    useCaches = false
+                }
+                conn.responseCode
+                conn.disconnect()
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun cancelLoadTimers() {
+        showProgressRunnable?.let { mainHandler.removeCallbacks(it) }
+        showProgressRunnable = null
+        slowLoadRunnable?.let { mainHandler.removeCallbacks(it) }
+        slowLoadRunnable = null
     }
 
     private fun showOverlay(message: String, showButtons: Boolean) {
@@ -280,6 +348,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         cancelAutoRetry()
+        cancelLoadTimers()
         webView.destroy()
         super.onDestroy()
     }

@@ -1,7 +1,10 @@
-/* MarketPulse (脈動行情) Mobile-First PWA Client v5 */
+/* MarketPulse (脈動行情) Mobile-First PWA Client v12 */
 (() => {
-  const CLIENT_VERSION = "1.1.0";
+  const CLIENT_VERSION = "1.2.0";
   const DEFAULT_PINS = ["BTCUSDT", "NVDA", "2330"];
+  const SNAPSHOT_CACHE_KEY = "mp_last_snapshot";
+  const LW_LOCAL_URL = "/static/vendor/lightweight-charts.standalone.production.js";
+  const LW_CDN_URL = "https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js";
 
   function loadDisplayCurrency() {
     const saved = localStorage.getItem("mp_currency");
@@ -52,6 +55,9 @@
     ws: null,
     wsRetryMs: 1200,
     newsLoaded: false,
+    hasLiveSnapshot: false,
+    lastCacheSaveMs: 0,
+    lwLoadPromise: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -507,6 +513,103 @@
     $("detail-converted").textContent = `${otherLabel} ${currencySymbol(otherCur)}${formatNumber(otherVal, otherCur === "TWD" && otherVal >= 1000 ? 0 : otherDec)}`;
   }
 
+  function saveSnapshotCache(force = false) {
+    const now = Date.now();
+    if (!force && now - state.lastCacheSaveMs < 8000) return;
+    if (!state.watchlist || !state.watchlist.length) return;
+    state.lastCacheSaveMs = now;
+    try {
+      localStorage.setItem(
+        SNAPSHOT_CACHE_KEY,
+        JSON.stringify({
+          watchlist: state.watchlist,
+          quotes: state.quotes,
+          fx: state.fx,
+          feed_status: state.feedStatus,
+          saved_at_ms: now,
+        })
+      );
+    } catch {
+      // Ignore storage quota issues
+    }
+  }
+
+  function applySnapshotPayload(msg, isLive = true) {
+    state.watchlist = msg.watchlist || [];
+    if (Array.isArray(msg.quotes)) {
+      state.quotes = {};
+      msg.quotes.forEach((q) => {
+        if (q && q.symbol) state.quotes[q.symbol.toUpperCase()] = q;
+      });
+    } else if (msg.quotes && typeof msg.quotes === "object") {
+      state.quotes = { ...msg.quotes };
+    }
+    if (msg.fx) state.fx = msg.fx;
+    if (msg.feed_status) state.feedStatus = msg.feed_status;
+    populateConverterStocks();
+    renderFxTicker();
+    renderMoversBar();
+    renderQuotes();
+    updateConverter();
+    renderFeedStatus();
+    if (isLive) {
+      state.hasLiveSnapshot = true;
+      saveSnapshotCache(true);
+      if (msg.app_version) {
+        checkAppVersion({ version: msg.app_version, notes: msg.release_notes || "" });
+      }
+    }
+  }
+
+  function hydrateCachedSnapshot() {
+    const cached = loadJson(SNAPSHOT_CACHE_KEY, null);
+    if (!cached || !Array.isArray(cached.watchlist) || !cached.watchlist.length) return false;
+    applySnapshotPayload(cached, false);
+    const label = $("ws-label");
+    if (label) label.textContent = "更新即時報價中…";
+    return true;
+  }
+
+  function fetchInitialSnapshotFallback() {
+    setTimeout(async () => {
+      if (state.hasLiveSnapshot) return;
+      try {
+        const res = await fetch("/api/snapshot", { cache: "no-store" });
+        if (!res.ok || state.hasLiveSnapshot) return;
+        const data = await res.json();
+        if (state.hasLiveSnapshot) return;
+        applySnapshotPayload(data, true);
+        const label = $("ws-label");
+        if (label && state.ws?.readyState !== WebSocket.OPEN) {
+          label.textContent = "已載入最新報價，連線串流中…";
+        }
+      } catch {
+        // WS retry loop will keep trying
+      }
+    }, 1500);
+  }
+
+  function loadScriptOnce(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = src;
+      s.async = true;
+      s.onload = () => resolve(true);
+      s.onerror = () => reject(new Error(`Failed to load ${src}`));
+      document.head.appendChild(s);
+    });
+  }
+
+  function ensureLightweightCharts() {
+    if (window.LightweightCharts) return Promise.resolve(true);
+    if (state.lwLoadPromise) return state.lwLoadPromise;
+    state.lwLoadPromise = loadScriptOnce(LW_LOCAL_URL)
+      .catch(() => loadScriptOnce(LW_CDN_URL))
+      .then(() => Boolean(window.LightweightCharts))
+      .catch(() => false);
+    return state.lwLoadPromise;
+  }
+
   function updateLiveCandle(updatedQuotes) {
     if (!state.selectedSymbol || !state.lwSeries || !state.lastCandle) return;
     const q = updatedQuotes.find((x) => x.symbol.toUpperCase() === state.selectedSymbol);
@@ -517,12 +620,15 @@
     try {
       state.lwSeries.update(state.lastCandle);
       if (state.lwForecastLine && state.lastForecast.length > 0 && state.lastCandle.time >= state.lastForecast[0].time) {
-        state.lwForecastLine.update({ time: state.lastCandle.time, value: q.price });
-        if (state.lwForecastUpper) {
-          state.lwForecastUpper.update({ time: state.lastCandle.time, value: q.price });
-        }
-        if (state.lwForecastLower) {
-          state.lwForecastLower.update({ time: state.lastCandle.time, value: q.price });
+        const fcAnchor = buildAnchoredForecast(state.lastForecast, state.lastCandle);
+        if (fcAnchor.length >= 2) {
+          state.lwForecastLine.setData(fcAnchor.map((p) => ({ time: p.time, value: p.price })));
+          if (state.lwForecastUpper) {
+            state.lwForecastUpper.setData(fcAnchor.map((p) => ({ time: p.time, value: p.upper })));
+          }
+          if (state.lwForecastLower) {
+            state.lwForecastLower.setData(fcAnchor.map((p) => ({ time: p.time, value: p.lower })));
+          }
         }
       }
     } catch {
@@ -565,22 +671,7 @@
         return;
       }
       if (msg.type === "snapshot") {
-        state.watchlist = msg.watchlist || [];
-        state.quotes = {};
-        (msg.quotes || []).forEach((q) => {
-          state.quotes[q.symbol.toUpperCase()] = q;
-        });
-        if (msg.fx) state.fx = msg.fx;
-        if (msg.feed_status) state.feedStatus = msg.feed_status;
-        if (msg.app_version) {
-          checkAppVersion({ version: msg.app_version, notes: msg.release_notes || "" });
-        }
-        populateConverterStocks();
-        renderFxTicker();
-        renderMoversBar();
-        renderQuotes();
-        updateConverter();
-        renderFeedStatus();
+        applySnapshotPayload(msg, true);
       } else if (msg.type === "quote_update") {
         const flashMap = {};
         const batch = msg.quotes || [];
@@ -594,6 +685,7 @@
         });
         const t = new Date(msg.server_time_ms || Date.now()).toLocaleTimeString("zh-TW", { hour12: false });
         $("ws-label").textContent = `即時 · ${t}`;
+        saveSnapshotCache(false);
         renderMoversBar();
         renderQuotes(flashMap);
         renderFxTicker();
@@ -736,14 +828,15 @@
     const chips = [];
 
     if (fc && fc.length >= 2) {
-      const endPt = fc[fc.length - 1];
-      chips.push(`<span class="level-chip"><span class="level-dot fc"></span>預測 <strong>${fmt(endPt.price)}</strong></span>`);
-      chips.push(`<span class="level-chip">區間 <strong>${fmt(endPt.lower)}–${fmt(endPt.upper)}</strong></span>`);
+      const anchored = state.lastCandle ? buildAnchoredForecast(fc, state.lastCandle) : fc;
+      const endPt = anchored[anchored.length - 1];
+      chips.push(`<span class="level-chip"><span class="level-dot fc"></span>AI 預測 <strong>${fmt(endPt.price)}</strong></span>`);
+      chips.push(`<span class="level-chip">可能區間 <strong>${fmt(endPt.lower)}–${fmt(endPt.upper)}</strong></span>`);
     }
     if (tech) {
-      if (tech.resistance > 0) chips.push(`<span class="level-chip"><span class="level-dot res"></span>壓力 <strong>${fmt(tech.resistance)}</strong></span>`);
-      if (tech.ema20 > 0) chips.push(`<span class="level-chip"><span class="level-dot ema"></span>EMA20 <strong>${fmt(tech.ema20)}</strong></span>`);
-      if (tech.support > 0) chips.push(`<span class="level-chip"><span class="level-dot sup"></span>支撐 <strong>${fmt(tech.support)}</strong></span>`);
+      if (tech.resistance > 0) chips.push(`<span class="level-chip"><span class="level-dot res"></span>天花板 <strong>${fmt(tech.resistance)}</strong></span>`);
+      if (tech.ema20 > 0) chips.push(`<span class="level-chip"><span class="level-dot ema"></span>均線 <strong>${fmt(tech.ema20)}</strong></span>`);
+      if (tech.support > 0) chips.push(`<span class="level-chip"><span class="level-dot sup"></span>地板 <strong>${fmt(tech.support)}</strong></span>`);
     }
 
     if (!chips.length) {
@@ -759,7 +852,7 @@
     if (!state.lwChart || !state.lastCandles.length) return;
     const total = state.lastCandles.length;
     const fcSteps = state.forecastVisible && state.lastForecast.length > 1 ? state.lastForecast.length - 1 : 0;
-    const fromIdx = Math.max(0, total - 42);
+    const fromIdx = Math.max(0, total - 36);
     const toIdx = total + fcSteps + 2;
     try {
       state.lwChart.timeScale().setVisibleLogicalRange({ from: fromIdx, to: toIdx });
@@ -820,6 +913,34 @@
     }
   }
 
+  function buildAnchoredForecast(forecastPoints, lastCandle) {
+    if (!Array.isArray(forecastPoints) || forecastPoints.length < 2) return [];
+    if (!lastCandle || !(lastCandle.close > 0) || !lastCandle.time) return forecastPoints;
+    const fc0 = forecastPoints[0];
+    const basePrice = Number(fc0?.price || 0);
+    const ratio = basePrice > 0 ? Number(lastCandle.close) / basePrice : 1;
+    const anchored = [
+      {
+        time: Number(lastCandle.time),
+        price: Number(lastCandle.close),
+        upper: Number(lastCandle.close),
+        lower: Number(lastCandle.close),
+      },
+    ];
+    let prevTs = Number(lastCandle.time);
+    for (let i = 1; i < forecastPoints.length; i++) {
+      const p = forecastPoints[i];
+      const stepDelta = i >= 1 ? Math.max(60, Number(p.time) - Number(forecastPoints[i - 1].time)) : 3600;
+      const ts = Math.max(prevTs + stepDelta, Number(p.time));
+      prevTs = ts;
+      const price = Number(p.price) * ratio;
+      const upper = Math.max(price, Number(p.upper) * ratio);
+      const lower = Math.min(price, Number(p.lower) * ratio);
+      anchored.push({ time: ts, price, upper, lower });
+    }
+    return anchored;
+  }
+
   function applyForecastOverlay(forecastPoints) {
     state.lastForecast = Array.isArray(forecastPoints) ? forecastPoints : [];
     clearForecastSeries();
@@ -833,29 +954,33 @@
       return;
     }
 
+    const anchored = state.lastCandle ? buildAnchoredForecast(state.lastForecast, state.lastCandle) : state.lastForecast;
+
     if (window.LightweightCharts && state.lwChart && state.lwSeries) {
       const LineStyle = window.LightweightCharts.LineStyle || { Dashed: 2, Dotted: 1 };
-      const lineData = state.lastForecast.map((p) => ({ time: p.time, value: p.price }));
-      const upperData = state.lastForecast.map((p) => ({ time: p.time, value: p.upper }));
-      const lowerData = state.lastForecast.map((p) => ({ time: p.time, value: p.lower }));
+      const lineData = anchored.map((p) => ({ time: p.time, value: p.price }));
+      const upperData = anchored.map((p) => ({ time: p.time, value: p.upper }));
+      const lowerData = anchored.map((p) => ({ time: p.time, value: p.lower }));
 
       state.lwForecastUpper = state.lwChart.addLineSeries({
-        color: "rgba(168, 85, 247, 0.38)",
+        color: "rgba(168, 85, 247, 0.30)",
         lineWidth: 1,
         lineStyle: LineStyle.Dotted,
         priceLineVisible: false,
         lastValueVisible: false,
         crosshairMarkerVisible: false,
+        autoscaleInfoProvider: () => null,
       });
       state.lwForecastUpper.setData(upperData);
 
       state.lwForecastLower = state.lwChart.addLineSeries({
-        color: "rgba(168, 85, 247, 0.38)",
+        color: "rgba(168, 85, 247, 0.30)",
         lineWidth: 1,
         lineStyle: LineStyle.Dotted,
         priceLineVisible: false,
         lastValueVisible: false,
         crosshairMarkerVisible: false,
+        autoscaleInfoProvider: () => null,
       });
       state.lwForecastLower.setData(lowerData);
 
@@ -865,15 +990,31 @@
         lineStyle: LineStyle.Dashed,
         title: "",
         priceLineVisible: false,
-        lastValueVisible: true,
+        lastValueVisible: false,
         crosshairMarkerVisible: true,
       });
       state.lwForecastLine.setData(lineData);
 
-      state.lwChart.applyOptions({ timeScale: { rightOffset: 4 } });
+      if (state.lastCandle && typeof state.lwSeries.setMarkers === "function") {
+        try {
+          state.lwSeries.setMarkers([
+            {
+              time: state.lastCandle.time,
+              position: "inBar",
+              color: "#a855f7",
+              shape: "circle",
+              size: 1,
+            },
+          ]);
+        } catch {
+          // ignore
+        }
+      }
+
+      state.lwChart.applyOptions({ timeScale: { rightOffset: 3 } });
       applyChartZoom();
     } else if (state.lastCandles.length) {
-      drawFallbackCanvas(state.lastCandles, state.lastForecast);
+      drawFallbackCanvas(state.lastCandles, anchored);
     }
   }
 
@@ -969,7 +1110,10 @@
     clearForecastSeries();
     renderLevelsStrip();
     try {
-      const res = await fetch(`/api/candles/${encodeURIComponent(symbol)}?interval=${interval}`);
+      const [res] = await Promise.all([
+        fetch(`/api/candles/${encodeURIComponent(symbol)}?interval=${interval}`),
+        ensureLightweightCharts(),
+      ]);
       const data = await res.json();
       const candles = data.candles || [];
       state.lastCandles = candles;
@@ -1059,25 +1203,25 @@
       const heatLabel = (() => {
         const rsi = Number(t.rsi14);
         if (!Number.isFinite(rsi)) return "計算中";
-        if (rsi >= 72) return "偏熱過高";
-        if (rsi >= 55) return "買氣偏強";
-        if (rsi <= 28) return "跌深超跌";
-        if (rsi <= 45) return "賣壓偏重";
-        return "平穩中性";
+        if (rsi >= 72) return "熱過頭了";
+        if (rsi >= 55) return "買氣不錯";
+        if (rsi <= 28) return "跌蠻深了";
+        if (rsi <= 45) return "想賣較多";
+        return "剛剛好";
       })();
       const pushLabel = (() => {
         const hist = Number(t.macd_hist);
-        if (!Number.isFinite(hist) || hist === 0) return "平緩盤整";
-        return hist > 0 ? "向上推升" : "向下承壓";
+        if (!Number.isFinite(hist) || hist === 0) return "原地晃";
+        return hist > 0 ? "往上推" : "往下壓";
       })();
       const crowdLabel = (() => {
         const vr = Number(t.volume_ratio);
         if (!Number.isFinite(vr)) return "計算中";
-        if (vr >= 1.5) return "熱絡放大";
+        if (vr >= 1.5) return "很熱絡";
         if (vr <= 0.7) return "偏冷清";
-        return "交易正常";
+        return "正常";
       })();
-      const plainBias = t.bias === "偏多" ? "買氣較旺" : t.bias === "偏空" ? "賣壓較重" : "上下整理";
+      const plainBias = t.bias === "偏多" ? "買氣較旺" : t.bias === "偏空" ? "想賣較多" : "原地整理";
 
       const newsHtml = (r.related_news || [])
         .map((n) => {
@@ -1094,16 +1238,16 @@
       const learningHtml = lrn
         ? `<div class="learning-box">
             <div class="learning-head">
-              <span class="learning-badge">🧠 AI 過去猜得準不準？</span>
-              <span class="muted small">已調整 ${lrn.model_updates ?? 0} 次</span>
+              <span class="learning-badge">🧠 過去預測準確度</span>
+              <span class="muted small">已修正 ${lrn.model_updates ?? 0} 次</span>
             </div>
             <div class="learning-grid">
-              <div class="metric-box"><div class="metric-label">累計練功</div><div class="metric-val">${lrn.total_samples ?? 0}</div></div>
-              <div class="metric-box"><div class="metric-label">漲跌猜對率</div><div class="metric-val">${Number(lrn.direction_accuracy ?? 0).toFixed(1)}%</div></div>
-              <div class="metric-box"><div class="metric-label">區間命中率</div><div class="metric-val">${Number(lrn.band_hit_rate ?? 0).toFixed(1)}%</div></div>
-              <div class="metric-box"><div class="metric-label">平均誤差</div><div class="metric-val">${Number(lrn.avg_error_pct ?? 0).toFixed(2)}%</div></div>
+              <div class="metric-box"><div class="metric-label">參考樣本</div><div class="metric-val">${lrn.total_samples ?? 0}</div></div>
+              <div class="metric-box"><div class="metric-label">方向猜對</div><div class="metric-val">${Number(lrn.direction_accuracy ?? 0).toFixed(1)}%</div></div>
+              <div class="metric-box"><div class="metric-label">範圍有中</div><div class="metric-val">${Number(lrn.band_hit_rate ?? 0).toFixed(1)}%</div></div>
+              <div class="metric-box"><div class="metric-label">平均差約</div><div class="metric-val">${Number(lrn.avg_error_pct ?? 0).toFixed(2)}%</div></div>
             </div>
-            <div class="learning-foot muted">實戰對答案 ${lrn.live_verified ?? 0} 次 · 等待開獎 ${lrn.pending_live ?? 0} 次</div>
+            <div class="learning-foot muted">實際追蹤對答案 ${lrn.live_verified ?? 0} 次 · 等待到期 ${lrn.pending_live ?? 0} 次</div>
           </div>`
         : "";
 
@@ -1134,11 +1278,11 @@
           </div>
           <p class="small" style="line-height:1.6;margin:8px 0 0">${escapeHtml(r.short_term_trend)}</p>
           <div class="metrics-grid">
-            <div class="metric-box"><div class="metric-label">買賣熱度</div><div class="metric-val">${heatLabel}</div></div>
-            <div class="metric-box"><div class="metric-label">漲跌推力</div><div class="metric-val">${pushLabel}</div></div>
-            <div class="metric-box"><div class="metric-label">市場人氣</div><div class="metric-val">${crowdLabel}</div></div>
+            <div class="metric-box"><div class="metric-label">大家想買嗎</div><div class="metric-val">${heatLabel}</div></div>
+            <div class="metric-box"><div class="metric-label">現在方向</div><div class="metric-val">${pushLabel}</div></div>
+            <div class="metric-box"><div class="metric-label">交易熱鬧度</div><div class="metric-val">${crowdLabel}</div></div>
           </div>
-          <div class="muted small" style="font-weight:700;margin-top:10px">看懂這 3 個關鍵價位</div>
+          <div class="muted small" style="font-weight:700;margin-top:10px">先記住這 3 個價位</div>
           <ul class="analysis-list" style="margin-top:6px">
             ${(r.watch_levels || []).map((x) => `<li>${escapeHtml(x)}</li>`).join("")}
           </ul>
@@ -1773,7 +1917,9 @@
   applyColorScheme();
   initEvents();
   setupPwaInstallButton();
+  hydrateCachedSnapshot();
   connectWS();
+  fetchInitialSnapshotFallback();
   loadSettings();
   checkAppVersion();
   setInterval(() => checkAppVersion(), 5 * 60 * 1000);

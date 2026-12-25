@@ -17,7 +17,7 @@ import aiohttp
 from app.config import WatchItem, settings
 from app.models import NewsItem, SentimentType
 from app.services.market_hub import hub
-from app.services.translator import translate_news_items
+from app.services.translator import is_chinese_text, needs_translation, translate_news_items
 
 logger = logging.getLogger(__name__)
 
@@ -166,11 +166,14 @@ def enrich_news_item(item: NewsItem, watchlist: List[WatchItem]) -> NewsItem:
 def rank_news_for_user(items: List[NewsItem], preferred: Dict[str, float]) -> List[NewsItem]:
     """Rank news so user's frequently clicked symbols (and their related ETFs) float to the top."""
     if not preferred:
-        return [n.model_copy(update={"personalized": False}) for n in sorted(items, key=lambda x: x.published_ts, reverse=True)]
+        return [
+            n.model_copy(update={"personalized": False})
+            for n in sorted(items, key=lambda x: (0 if is_chinese_text(x.title) else 1, -x.published_ts))
+        ]
 
     pref_u = {k.upper().strip(): float(v) for k, v in preferred.items() if v and float(v) > 0}
     now_ts = int(time.time())
-    scored: List[tuple[int, float, int, NewsItem]] = []
+    scored: List[tuple[int, int, float, int, NewsItem]] = []
 
     for n in items:
         sym_set = {s.upper() for s in n.symbols}
@@ -199,10 +202,11 @@ def rank_news_for_user(items: List[NewsItem], preferred: Dict[str, float]) -> Li
         if tier > 0 and n.published_ts > 0 and (now_ts - n.published_ts) > 72 * 3600:
             tier -= 1
 
-        scored.append((tier, affinity, n.published_ts, n.model_copy(update={"personalized": is_pers})))
+        zh_flag = 1 if is_chinese_text(n.title) else 0
+        scored.append((tier, zh_flag, affinity, n.published_ts, n.model_copy(update={"personalized": is_pers})))
 
-    scored.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
-    return [x[3] for x in scored]
+    scored.sort(key=lambda x: (x[0], x[1], x[2], x[3]), reverse=True)
+    return [x[4] for x in scored]
 
 
 def _clean_text(raw: str) -> str:
@@ -409,21 +413,42 @@ async def fetch_symbol_news(item: WatchItem, limit: int = 8) -> List[NewsItem]:
     async with aiohttp.ClientSession(timeout=timeout) as session:
         tasks = []
         if item.market == "us":
+            # Primary: native Traditional Chinese Google News
+            q1 = urllib.parse.quote(f"{item.name} {item.symbol}")
+            tasks.append(
+                _fetch_rss(
+                    session,
+                    f"https://news.google.com/rss/search?q={q1}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant",
+                    "Google 新聞",
+                    "us",
+                    watchlist,
+                    force_symbol=item.symbol,
+                    limit=limit,
+                )
+            )
+            q2 = urllib.parse.quote(f"{item.name} 美股")
+            tasks.append(
+                _fetch_rss(
+                    session,
+                    f"https://news.google.com/rss/search?q={q2}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant",
+                    "Google 新聞",
+                    "us",
+                    watchlist,
+                    force_symbol=item.symbol,
+                    limit=6,
+                )
+            )
+            # Secondary supplement (auto-translated)
             if settings.finnhub_api_key:
                 tasks.append(
-                    _fetch_finnhub_company_news(session, item.symbol, settings.finnhub_api_key, watchlist, limit=limit)
+                    _fetch_finnhub_company_news(session, item.symbol, settings.finnhub_api_key, watchlist, limit=4)
                 )
             y_url = f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={urllib.parse.quote(item.symbol)}&region=US&lang=en-US"
-            tasks.append(_fetch_rss(session, y_url, "Yahoo Finance", "us", watchlist, force_symbol=item.symbol, limit=limit))
-            q = urllib.parse.quote(f"{item.symbol} OR {item.name} 股價")
-            g_url = f"https://news.google.com/rss/search?q={q}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant"
-            tasks.append(_fetch_rss(session, g_url, "Google News", "us", watchlist, force_symbol=item.symbol, limit=6))
+            tasks.append(_fetch_rss(session, y_url, "Yahoo Finance", "us", watchlist, force_symbol=item.symbol, limit=4))
         elif item.market == "tw":
             q = urllib.parse.quote(f"{item.name} {item.symbol} 股價")
             g_url = f"https://news.google.com/rss/search?q={q}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant"
             tasks.append(_fetch_rss(session, g_url, "Google 新聞", "tw", watchlist, force_symbol=item.symbol, limit=limit))
-            y_url = f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={item.symbol}.TW&region=US&lang=en-US"
-            tasks.append(_fetch_rss(session, y_url, "Yahoo Finance", "tw", watchlist, force_symbol=item.symbol, limit=5))
         elif item.market == "forex":
             base_kw = item.name.replace("/台幣", "").replace("/美元", "")
             q = urllib.parse.quote(f"{base_kw} 匯率 OR 外匯 OR 央行")
@@ -431,21 +456,50 @@ async def fetch_symbol_news(item: WatchItem, limit: int = 8) -> List[NewsItem]:
             tasks.append(_fetch_rss(session, g_url, "Google 新聞", "forex", watchlist, force_symbol=item.symbol, limit=limit))
         else:
             base = item.symbol.replace("USDT", "").replace("USDC", "").replace("BUSD", "")
-            q = urllib.parse.quote(f"{base} OR {item.name} crypto")
-            g_url = f"https://news.google.com/rss/search?q={q}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant"
-            tasks.append(_fetch_rss(session, g_url, "Google 新聞", "crypto", watchlist, force_symbol=item.symbol, limit=limit))
+            # Primary: native Traditional Chinese crypto news
+            q_zh = urllib.parse.quote(f"{item.name} OR {base} 加密貨幣")
+            tasks.append(
+                _fetch_rss(
+                    session,
+                    f"https://news.google.com/rss/search?q={q_zh}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant",
+                    "Google 新聞",
+                    "crypto",
+                    watchlist,
+                    force_symbol=item.symbol,
+                    limit=limit,
+                )
+            )
+            # Secondary English supplement (auto-translated)
             q_en = urllib.parse.quote(f"{base} crypto price")
-            g_en = f"https://news.google.com/rss/search?q={q_en}&hl=en-US&gl=US&ceid=US:en"
-            tasks.append(_fetch_rss(session, g_en, "Google News", "crypto", watchlist, force_symbol=item.symbol, limit=6))
+            tasks.append(
+                _fetch_rss(
+                    session,
+                    f"https://news.google.com/rss/search?q={q_en}&hl=en-US&gl=US&ceid=US:en",
+                    "Google News",
+                    "crypto",
+                    watchlist,
+                    force_symbol=item.symbol,
+                    limit=3,
+                )
+            )
 
         results = await asyncio.gather(*tasks, return_exceptions=True)
         for r in results:
             if isinstance(r, list):
                 fetched.extend(r)
 
-    combined = _dedupe_and_sort(fetched + cached, max_items=limit)
+        # Only fetch English Yahoo .TW fallback if Chinese TW results are sparse
+        if item.market == "tw" and len([x for x in fetched if is_chinese_text(x.title)]) < 3:
+            y_url = f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={item.symbol}.TW&region=US&lang=en-US"
+            extra = await _fetch_rss(session, y_url, "Yahoo Finance", "tw", watchlist, force_symbol=item.symbol, limit=4)
+            fetched.extend(extra)
+
+    combined = _dedupe_and_sort(fetched + cached, max_items=limit + 6)
     translated = await translate_news_items(combined)
-    return [enrich_news_item(n, watchlist) for n in translated]
+    enriched = [enrich_news_item(n, watchlist) for n in translated]
+    # Keep Chinese & successfully translated headlines strictly ahead of any untranslated English fallback
+    enriched.sort(key=lambda n: (1 if needs_translation(n.title) else 0, -n.published_ts))
+    return enriched[:limit]
 
 
 class NewsFeedService:
@@ -467,69 +521,92 @@ class NewsFeedService:
     async def refresh_once(self) -> int:
         watchlist = settings.get_watchlist()
         feeds = [
-            # TW / ZH Market News
-            (
-                "https://news.google.com/rss/search?q=" + urllib.parse.quote("台股 台積電 鴻海 聯發科") + "&hl=zh-TW&gl=TW&ceid=TW:zh-Hant",
-                "Google 新聞",
-                "tw",
-                None,
-            ),
+            # TW Market News (native zh-TW)
             (
                 "https://tw.stock.yahoo.com/rss?category=tw-market",
                 "Yahoo 奇摩股市",
                 "tw",
                 None,
+                14,
             ),
-            # US Market News
             (
-                "https://feeds.finance.yahoo.com/rss/2.0/headline?s=NVDA,AAPL,TSLA,MSFT,QQQ,SPY&region=US&lang=en-US",
-                "Yahoo Finance",
+                "https://news.google.com/rss/search?q=" + urllib.parse.quote("台股 台積電 鴻海 ETF 高股息") + "&hl=zh-TW&gl=TW&ceid=TW:zh-Hant",
+                "Google 新聞",
+                "tw",
+                None,
+                14,
+            ),
+            # US Market News (native zh-TW primary)
+            (
+                "https://tw.stock.yahoo.com/rss?category=intl-markets",
+                "Yahoo 奇摩美股",
                 "us",
                 None,
+                14,
             ),
             (
-                "https://news.google.com/rss/search?q=" + urllib.parse.quote("美股 輝達 聯準會 那斯達克") + "&hl=zh-TW&gl=TW&ceid=TW:zh-Hant",
+                "https://news.google.com/rss/search?q=" + urllib.parse.quote("美股 輝達 蘋果 特斯拉 聯準會 那斯達克") + "&hl=zh-TW&gl=TW&ceid=TW:zh-Hant",
                 "Google 新聞",
                 "us",
                 None,
+                14,
             ),
-            # Crypto News
-            ("https://www.coindesk.com/arc/outboundfeeds/rss/", "CoinDesk", "crypto", None),
-            ("https://cointelegraph.com/rss", "CoinTelegraph", "crypto", None),
+            # Crypto News (native zh-TW primary)
             (
-                "https://news.google.com/rss/search?q=" + urllib.parse.quote("比特幣 以太幣 加密貨幣") + "&hl=zh-TW&gl=TW&ceid=TW:zh-Hant",
+                "https://news.google.com/rss/search?q=" + urllib.parse.quote("比特幣 以太幣 加密貨幣 虛擬貨幣") + "&hl=zh-TW&gl=TW&ceid=TW:zh-Hant",
                 "Google 新聞",
                 "crypto",
                 None,
+                12,
             ),
-            # Forex / FX News
+            (
+                "https://news.google.com/rss/search?q=" + urllib.parse.quote("動區 OR 鏈新聞 OR 區塊客 比特幣") + "&hl=zh-TW&gl=TW&ceid=TW:zh-Hant",
+                "Google 新聞",
+                "crypto",
+                None,
+                10,
+            ),
+            # Forex / FX News (native zh-TW)
             (
                 "https://news.google.com/rss/search?q=" + urllib.parse.quote("外匯 美元 日圓 歐元 新台幣 匯率 央行") + "&hl=zh-TW&gl=TW&ceid=TW:zh-Hant",
                 "Google 新聞",
                 "forex",
                 None,
+                12,
             ),
+            # Foreign supplements (smaller limit, auto-translated)
+            (
+                "https://feeds.finance.yahoo.com/rss/2.0/headline?s=NVDA,AAPL,TSLA,MSFT,QQQ,SPY&region=US&lang=en-US",
+                "Yahoo Finance",
+                "us",
+                None,
+                8,
+            ),
+            ("https://www.coindesk.com/arc/outboundfeeds/rss/", "CoinDesk", "crypto", None, 6),
+            ("https://cointelegraph.com/rss", "CoinTelegraph", "crypto", None, 6),
         ]
         timeout = aiohttp.ClientTimeout(total=12)
         all_items: List[NewsItem] = []
         async with aiohttp.ClientSession(timeout=timeout) as session:
             tasks = [
-                _fetch_rss(session, url, src, mkt, watchlist, force_symbol=sym, limit=12)  # type: ignore[arg-type]
-                for url, src, mkt, sym in feeds
+                _fetch_rss(session, url, src, mkt, watchlist, force_symbol=sym, limit=lim)  # type: ignore[arg-type]
+                for url, src, mkt, sym, lim in feeds
             ]
             if settings.finnhub_api_key:
                 tasks.append(
-                    _fetch_finnhub_company_news(session, "NVDA", settings.finnhub_api_key, watchlist, limit=6)
+                    _fetch_finnhub_company_news(session, "NVDA", settings.finnhub_api_key, watchlist, limit=4)
                 )
             results = await asyncio.gather(*tasks, return_exceptions=True)
             for r in results:
                 if isinstance(r, list):
                     all_items.extend(r)
 
-        deduped = _dedupe_and_sort(all_items, max_items=100)
+        deduped = _dedupe_and_sort(all_items, max_items=110)
         if deduped:
             translated = await translate_news_items(deduped)
             enriched = [enrich_news_item(n, watchlist) for n in translated]
+            # Prioritize Traditional Chinese / translated items over any untranslated fallback
+            enriched.sort(key=lambda n: (1 if needs_translation(n.title) else 0, -n.published_ts))
             hub.set_news(enriched)
             hub.set_feed_status("news", f"live ({len(enriched)} 則)")
             return len(enriched)

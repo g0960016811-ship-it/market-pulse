@@ -1,4 +1,4 @@
-const CACHE_NAME = "marketpulse-shell-v10";
+const CACHE_NAME = "marketpulse-shell-v12";
 const SHELL_ASSETS = [
   "/",
   "/manifest.json",
@@ -6,8 +6,9 @@ const SHELL_ASSETS = [
   "/icon-180.png",
   "/icon-192.png",
   "/icon-512.png",
-  "/static/styles.css?v=1.1.0",
-  "/static/app.js?v=1.1.0",
+  "/static/styles.css?v=1.3.0",
+  "/static/app.js?v=1.3.0",
+  "/static/vendor/lightweight-charts.standalone.production.js",
 ];
 
 self.addEventListener("install", (event) => {
@@ -26,18 +27,32 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/ws/")) {
-    return; // Never cache live market APIs
+  if (
+    event.request.method !== "GET" ||
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/ws/")
+  ) {
+    return; // Never cache live market APIs or WebSockets
   }
+
   event.respondWith(
-    fetch(event.request)
-      .then((resp) => {
-        if (resp.ok && event.request.method === "GET" && url.origin === self.location.origin) {
-          const copy = resp.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-        }
-        return resp;
-      })
-      .catch(() => caches.match(event.request).then((cached) => cached || caches.match("/")))
+    caches.match(event.request).then((cached) => {
+      const networkPromise = fetch(event.request)
+        .then((resp) => {
+          if (resp.ok) {
+            const copy = resp.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return resp;
+        })
+        .catch(() => cached || caches.match("/"));
+
+      if (cached) {
+        event.waitUntil(networkPromise);
+        return cached;
+      }
+      return networkPromise;
+    })
   );
 });

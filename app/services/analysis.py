@@ -12,6 +12,7 @@ from app.config import WatchItem, settings
 from app.models import AnalysisReport, Candle, ForecastPoint, LearningStats, NewsItem, Quote, TechnicalSummary
 from app.services.forecast_learner import forecast_learner
 from app.services.market_hub import hub
+from app.services.translator import is_chinese_text
 
 logger = logging.getLogger(__name__)
 
@@ -125,12 +126,12 @@ def compute_technical_summary(candles: List[Candle], interval: str = "1h") -> Te
     # 1. Trend (short vs recent average cost)
     if last_close > ema20 and ema5 > ema20:
         score += 22
-        signals.append("最近價格站上平均成本線，買氣比較強、走勢偏多")
+        signals.append("最近成交價比過去一陣子的平均價高，買氣比較旺")
     elif last_close < ema20 and ema5 < ema20:
         score -= 22
-        signals.append("最近價格跌破平均成本線，短線賣壓較重、走勢偏弱")
+        signals.append("最近成交價比過去一陣子的平均價低，賣的人稍微多一點")
     else:
-        signals.append("價格在近期平均價附近拉鋸，還沒分出明顯方向")
+        signals.append("價格一直在最近平均價附近來回晃，大家還在觀望")
 
     if last_close > sma60:
         score += 12
@@ -140,52 +141,52 @@ def compute_technical_summary(candles: List[Candle], interval: str = "1h") -> Te
     # 2. Buy/sell heat (RSI)
     if rsi14 >= 72:
         score -= 10
-        signals.append("最近漲勢較急、買氣有點過熱，小心有人先獲利賣出造成拉回")
+        signals.append("這陣子漲太快、有點熱過頭了，要小心有人先賣出賺差價")
     elif rsi14 >= 55:
         score += 16
-        signals.append("想買的人力道佔上風，走勢相對穩健")
+        signals.append("想買的人明顯比想賣的人多，走勢算穩")
     elif rsi14 <= 28:
         score += 10
-        signals.append("最近跌得比較深、屬於超跌，短線有機會出現反彈")
+        signals.append("這陣子跌蠻深了，隨時可能出現小反彈")
     elif rsi14 <= 45:
         score -= 16
-        signals.append("想賣的人力道偏強，短線還在消化賣壓")
+        signals.append("想賣的人比較多，價格暫時比較難往上衝")
     else:
-        signals.append("買賣力道差不多，沒有過熱也沒有跌過頭")
+        signals.append("想買跟想賣的人差不多，氣氛平平的")
 
     # 3. Momentum push (MACD)
     if macd_hist > 0 and macd_hist >= prev_hist:
         score += 22
-        signals.append("上漲的推力正在放大，氣勢偏強")
+        signals.append("往上推的力量正在變強，氣勢不錯")
     elif macd_hist > 0:
         score += 8
-        signals.append("整體還算偏多，但上漲力道稍微放緩")
+        signals.append("整體還是偏往上，但衝刺速度有稍微慢下來")
     elif macd_hist < 0 and macd_hist <= prev_hist:
         score -= 22
-        signals.append("下跌的力道還在擴大，先別急著低接")
+        signals.append("往下掉的力量還在變大，先別急著搶便宜")
     else:
         score -= 8
-        signals.append("下跌力道縮小中，賣壓有機會慢慢減輕")
+        signals.append("往下掉的力量正在變小，有機會慢慢止跌")
 
     # 4. Price range band position (Bollinger)
     if last_close >= bb_upper:
         score -= 5
-        signals.append("價格已經漲到近期波動區間的最上緣，短線上下震盪可能加大")
+        signals.append("已經漲到最近波動的偏高位置，容易上下震一下")
     elif last_close <= bb_lower:
         score += 5
-        signals.append("價格已經跌到近期波動區間的最下緣，可觀察是否開始止跌")
+        signals.append("已經跌到最近波動的偏低位置，可以看看會不會止跌")
 
     # 5. Volume anomaly confirmation
     if vol_ratio >= 1.5:
         delta_pct = (closes[-1] - closes[-2]) / closes[-2] if len(closes) >= 2 and closes[-2] > 0 else 0
         if delta_pct > 0:
             score += 10
-            signals.append(f"最近成交量是平常的 {vol_ratio:.1f} 倍，買盤明顯湧入")
+            signals.append(f"最近成交人數變多（約平常 {vol_ratio:.1f} 倍），大家都在買")
         elif delta_pct < 0:
             score -= 10
-            signals.append(f"最近成交量放大到平常的 {vol_ratio:.1f} 倍，賣壓湧現要多留意")
+            signals.append(f"最近成交人數變多（約平常 {vol_ratio:.1f} 倍），但賣出來的人比較多")
         else:
-            signals.append(f"最近成交量放大到平常的 {vol_ratio:.1f} 倍，市場關注度變高")
+            signals.append(f"最近成交人數變多（約平常 {vol_ratio:.1f} 倍），討論度變高")
 
     score = int(max(-100, min(100, score)))
     if score >= 25:
@@ -318,6 +319,24 @@ def build_forecast_series(
     return points
 
 
+def _plain_source(src: str) -> str:
+    return {
+        "Yahoo Finance": "Yahoo 財經",
+        "Google News": "Google 新聞",
+        "CoinTelegraph": "幣圈外媒",
+        "CoinDesk": "CoinDesk 幣媒",
+    }.get(src, src)
+
+
+def _fmt_plain_price(val: float, currency: str, market: str) -> str:
+    sym = "NT$" if currency == "TWD" else ("$" if currency == "USD" else f"{currency} ")
+    if market == "forex" or val < 2:
+        return f"{sym}{val:,.4f}"
+    if val >= 1000:
+        return f"{sym}{val:,.0f}" if currency == "TWD" else f"{sym}{val:,.2f}"
+    return f"{sym}{val:,.2f}"
+
+
 def build_quant_report(
     item: WatchItem,
     quote: Optional[Quote],
@@ -329,97 +348,122 @@ def build_quant_report(
     pct = quote.change_pct if quote else 0.0
     price = quote.price if quote else 0.0
     currency = quote.currency if quote else item.currency
-    direction = "上漲" if pct > 0.15 else ("下跌" if pct < -0.15 else "小幅震盪")
+
+    if pct > 0.15:
+        move_word = f"漲了 {pct:.2f}%"
+    elif pct < -0.15:
+        move_word = f"跌了 {abs(pct):.2f}%"
+    else:
+        move_word = "幾乎持平"
 
     bull_prob, neutral_prob, bear_prob = _probabilities_from_score(tech.score)
-    bull_news = [n for n in related_news if n.sentiment == "bullish"]
-    bear_news = [n for n in related_news if n.sentiment == "bearish"]
+    zh_news = [n for n in related_news if is_chinese_text(n.title)]
+    display_news = zh_news if zh_news else related_news
+    bull_news = [n for n in display_news if n.sentiment == "bullish"]
+    bear_news = [n for n in display_news if n.sentiment == "bearish"]
 
-    plain_bias = {
-        "偏多": "買氣較旺（偏漲）",
-        "偏空": "賣壓較重（偏跌）",
-    }.get(tech.bias, "上下整理（觀望）")
+    if tech.bias == "偏多":
+        plain_headline_tail = "目前買的人比賣的人多，走勢偏向上"
+        plain_bias_short = "偏往上"
+    elif tech.bias == "偏空":
+        plain_headline_tail = "目前想賣的人較多，走勢偏往下"
+        plain_bias_short = "偏往下"
+    else:
+        plain_headline_tail = "暫時在原地整理，先看氣氛怎麼變"
+        plain_bias_short = "原地整理"
 
     if abs(pct) >= 3.0:
-        headline = f"{item.name} 今天{direction} {pct:+.2f}%，波動比平常大，目前走勢屬於「{plain_bias}」"
+        headline = f"{item.name}今天{move_word}（波動比平常大），{plain_headline_tail}"
     else:
-        headline = f"{item.name} 今天{direction} {pct:+.2f}%，目前走勢屬於「{plain_bias}」"
+        headline = f"{item.name}今天{move_word}，{plain_headline_tail}"
 
     reasons: List[str] = []
-    if related_news:
-        top = related_news[0]
-        sent_label = "偏正面消息" if top.sentiment == "bullish" else ("偏負面消息" if top.sentiment == "bearish" else "一般消息")
-        reasons.append(f"主要新聞（{sent_label}｜{top.source}）：{top.title}")
-        if len(related_news) > 1:
-            second = related_news[1]
-            s2 = "偏正面消息" if second.sentiment == "bullish" else ("偏負面消息" if second.sentiment == "bearish" else "一般消息")
-            reasons.append(f"相關消息（{s2}｜{second.source}）：{second.title}")
+    if display_news:
+        top = display_news[0]
+        sent_label = "算好消息" if top.sentiment == "bullish" else ("算壞消息" if top.sentiment == "bearish" else "中性消息")
+        reasons.append(f"大家最近最關注（{_plain_source(top.source)}・{sent_label}）：{top.title}")
         if bull_news or bear_news:
-            reasons.append(f"最近 {len(related_news)} 則新聞裡，偏正面 {len(bull_news)} 則、偏負面 {len(bear_news)} 則。")
+            if len(bull_news) > len(bear_news):
+                mood = "整體偏向好消息居多"
+            elif len(bear_news) > len(bull_news):
+                mood = "整體偏向壞消息居多"
+            else:
+                mood = "好消息跟壞消息差不多"
+            reasons.append(f"看最近 {len(display_news)} 則消息：{mood}（好消息 {len(bull_news)} 則、壞消息 {len(bear_news)} 則）。")
+        elif len(display_news) > 1:
+            second = display_news[1]
+            reasons.append(f"另一個焦點（{_plain_source(second.source)}）：{second.title}")
     else:
-        reasons.append("目前沒有單一重大突發新聞，主要是跟著整體市場氣氛與買賣單自然波動。")
+        reasons.append("今天沒有什麼突然的大新聞，主要是大家正常買賣、跟著整體氣氛在動。")
 
     if tech.signals:
-        reasons.append(f"走勢白話看：{tech.signals[0]}")
+        reasons.append(f"看價格感覺：{tech.signals[0]}")
+    if len(tech.signals) > 1:
+        reasons.append(f"補充觀察：{tech.signals[1]}")
 
     if tech.rsi14 >= 72:
-        heat_text = "偏熱（小心拉回）"
+        heat_sentence = "目前買氣有點熱過頭"
     elif tech.rsi14 >= 55:
-        heat_text = "買氣偏強"
+        heat_sentence = "目前買氣算不錯"
     elif tech.rsi14 <= 28:
-        heat_text = "跌深（可能反彈）"
+        heat_sentence = "最近已經跌得蠻深"
     elif tech.rsi14 <= 45:
-        heat_text = "賣壓偏重"
+        heat_sentence = "目前想賣的人比較多"
     else:
-        heat_text = "平穩中性"
+        heat_sentence = "目前買賣力道剛剛好"
 
     if tech.volume_ratio >= 1.5:
-        vol_text = "交易明顯變熱鬧"
+        vol_sentence = "而且交易很熱絡，很多人都在進出。"
     elif tech.volume_ratio <= 0.7:
-        vol_text = "交易偏冷清"
+        vol_sentence = "但成交人數偏少，先不用急著追。"
     else:
-        vol_text = "和平常差不多"
+        vol_sentence = "成交熱度跟平常差不多。"
 
-    interval_label = {"15m": "15 分鐘", "1h": "1 小時", "1d": "日線"}.get(tech.interval, tech.interval.upper())
+    interval_label = {"15m": "15 分鐘", "1h": "1 小時", "1d": "每天"}.get(tech.interval, tech.interval.upper())
+    if bull_prob >= bear_prob + 10:
+        dir_lead = f"比較有機會慢慢往上（約 {bull_prob}%）"
+    elif bear_prob >= bull_prob + 10:
+        dir_lead = f"比較容易稍微往下走（約 {bear_prob}%）"
+    else:
+        dir_lead = f"比較像在原地晃（往上 {bull_prob}%、持平 {neutral_prob}%、往下 {bear_prob}%）"
+
     short_term_trend = (
-        f"以近 {interval_label} 的走勢來看，目前屬於「{plain_bias}」："
-        f"短線往上漲的機會約 {bull_prob}%、原地晃約 {neutral_prob}%、往下跌約 {bear_prob}%。"
-        f"現在價格約 {currency} {_fmt_price(price, item.market)}，"
-        f"買氣溫度「{heat_text}」、成交熱度「{vol_text}」。"
+        f"看最近 {interval_label} 的走勢，接下來{dir_lead}，整體偏向「{plain_bias_short}」。"
+        f"{heat_sentence}，{vol_sentence}"
     )
 
     if tech.resistance > 0 and tech.support > 0:
         watch_levels = [
-            f"天花板價（漲到這附近容易有人想賣）：{currency} {_fmt_price(tech.resistance, item.market)}",
-            f"平均成本線（站上偏強、跌破偏弱）：{currency} {_fmt_price(tech.ema20, item.market)}",
-            f"地板價（跌到這附近容易有人接手止跌）：{currency} {_fmt_price(tech.support, item.market)}",
+            f"漲到這附近容易有人想賣（天花板參考）：{_fmt_plain_price(tech.resistance, currency, item.market)}",
+            f"最近大家的平均買進價（高於偏強、低於偏弱）：{_fmt_plain_price(tech.ema20, currency, item.market)}",
+            f"跌到這附近容易有人撿便宜（地板參考）：{_fmt_plain_price(tech.support, currency, item.market)}",
         ]
     elif quote and quote.high > 0 and quote.low > 0:
         watch_levels = [
-            f"今天高點（短線壓力參考）：{currency} {_fmt_price(quote.high, item.market)}",
-            f"今天低點（短線支撐參考）：{currency} {_fmt_price(quote.low, item.market)}",
-            "完整歷史走勢正在載入中，等幾秒按上方「重新分析」會更準確。",
+            f"今天最高價參考：{_fmt_plain_price(quote.high, currency, item.market)}",
+            f"今天最低價參考：{_fmt_plain_price(quote.low, currency, item.market)}",
+            "歷史走勢還在載入，等幾秒按「重新分析」會更完整。",
         ]
     else:
         watch_levels = [
-            "歷史走勢剛載入中，點上方「重新分析」即可顯示關鍵價位。",
+            "歷史走勢剛載入中，按上方「重新分析」就會顯示參考價位。",
         ]
 
     risks = [
-        "這份白話摘要是依近期價格與新聞自動整理，僅供看盤參考，不代表一定會照這樣走。",
+        "這份整理是用白話幫你抓重點，僅供看盤參考，不代表未來一定照這樣走。",
     ]
     if tech.rsi14 >= 72:
-        risks.append("最近已經漲了不少，現在追高比較容易遇到突然拉回。")
+        risks.append("這陣子已經漲了不少，現在才跟著買比較容易遇到小拉回。")
     elif tech.rsi14 <= 28:
-        risks.append("最近跌得比較重，隨時可能因為一則消息突然急彈，也別急著一次押太多。")
+        risks.append("最近跌得比較重，隨時可能突然彈一下，但也不建議一次押太多。")
     if item.market == "crypto":
-        risks.append("加密貨幣全年 24 小時都在交易，漲跌幅度比一般股票大很多，記得控管投入金額。")
+        risks.append("虛擬貨幣一天 24 小時都在動，漲跌比股票兇很多，記得留好預備金。")
     elif item.market == "forex":
-        risks.append("匯率很容易受到央行升息／降息或國際大事影響，短線可能突然跳動。")
+        risks.append("外幣匯率很看央行有沒有升降息或國際新聞，換匯可以分批比較安心。")
     elif item.market == "us":
-        risks.append("美股開盤前後、公布通膨或公司財報時，股價常會出現大幅跳動，要多留意。")
+        risks.append("美股開盤前後、公布通膨或財報時常會突然跳漲跳跌，要多留意。")
     else:
-        risks.append("台股容易跟著前一晚美股、台幣匯率與大戶進出一起上下波動。")
+        risks.append("台股常跟著前一晚美股跟台幣匯率一起動，盤中波動要稍微注意。")
 
     forecast_series, learning = forecast_learner.generate_calibrated_forecast(
         candles or [],
@@ -486,9 +530,10 @@ def _call_gemini_sync(
     }
 
     system_instruction = (
-        "你是親切好懂的投資小幫手，請用繁體中文、完全白話的方式寫給「完全沒學過股票或技術分析的新手」看。"
-        "不要直接丟 RSI、MACD、EMA、布林通道、量能比等專有名詞；如果有參考這些數據，請翻譯成日常用語（例如「買氣偏熱」、「平均成本線」、「天花板價／地板價」）。"
-        "只能依據提供的即時報價、近期走勢與新聞說明，絕不捏造消息，也絕不給出「建議買進／賣出」指令。"
+        "你是親切好懂的投資小幫手，像朋友聊天一樣，請用台灣日常繁體中文寫給「完全沒學過股票的人」看。"
+        "嚴禁出現 RSI、MACD、EMA、SMA、布林通道、量能比、支撐壓力、回測等術語；"
+        "如果要表達這些意思，請直接說「熱過頭」、「最近大家的平均買進價」、「漲到這附近容易有人賣／跌到這附近容易有人撿便宜」、「成交人數變多」。"
+        "語氣自然簡短、不要官腔，只能依據提供的即時報價、近期走勢與新聞說明，絕不捏造消息，也絕不直接喊買進或賣出。"
         "bull_prob + neutral_prob + bear_prob 必須加總等於 100。"
     )
 

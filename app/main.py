@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from typing import AsyncIterator, List, Optional
 
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -54,10 +55,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await hub.stop()
 
 
-APP_VERSION = "1.1.0"
-RELEASE_NOTES = "修復比特幣與加密貨幣 K 線顯示、全面改寫為新手一看就懂的白話分析！"
+APP_VERSION = "1.2.0"
+RELEASE_NOTES = "極速秒開快取優化、修復 AI 預測 K 線與全中文白話介面！"
 
 app = FastAPI(title="MarketPulse 脈動行情", version=APP_VERSION, lifespan=lifespan)
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -65,7 +67,10 @@ if STATIC_DIR.exists():
 
 @app.get("/")
 async def index() -> FileResponse:
-    return FileResponse(str(STATIC_DIR / "index.html"), headers={"Cache-Control": "no-cache"})
+    return FileResponse(
+        str(STATIC_DIR / "index.html"),
+        headers={"Cache-Control": "public, max-age=30, stale-while-revalidate=86400"},
+    )
 
 
 @app.get("/api/version")

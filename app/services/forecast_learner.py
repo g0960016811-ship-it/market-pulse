@@ -446,10 +446,10 @@ class ForecastLearner:
                 combined_signal = rls_trust * rls_pred + (1.0 - rls_trust) * prior_pred
                 drift = float(np.clip(combined_signal * sigma * drift_scale, -0.028, 0.028))
 
-                # Mild mean-reversion pull toward EMA20 on extreme RSI
-                if (tech.rsi14 > 74 or tech.rsi14 < 26) and tech.ema20 > 0:
-                    pull = (tech.ema20 - last_close) / last_close
-                    drift += pull * 0.035
+                # Mild mean-reversion pull toward EMA20 on stretched RSI
+                ema_pull = 0.0
+                if (tech.rsi14 > 70 or tech.rsi14 < 30) and tech.ema20 > 0:
+                    ema_pull = (tech.ema20 - last_close) / last_close * 0.03
 
                 decimals = 4 if last_close < 10 else 2
 
@@ -467,6 +467,11 @@ class ForecastLearner:
 
                 cur_ts = int(last.time)
                 skip_weekends = iv == "1d" and market in ("us", "tw")
+                proj = last_close
+                max_band_pct = 0.075 if market == "crypto" else 0.045
+                res_level = float(tech.resistance) if tech.resistance and tech.resistance > last_close else 0.0
+                sup_level = float(tech.support) if tech.support and 0 < tech.support < last_close else 0.0
+
                 for k in range(1, steps + 1):
                     cur_ts += step_sec
                     if skip_weekends:
@@ -475,8 +480,24 @@ class ForecastLearner:
                             cur_ts += 86400
                             dt = datetime.fromtimestamp(cur_ts, tz=timezone.utc)
 
-                    proj = max(last_close * 0.02, last_close * (1.0 + drift * (k ** 0.82)))
-                    band = last_close * sigma * (k ** 0.5) * band_scale
+                    decay = 0.88 ** (k - 1)
+                    step_ret = (drift + ema_pull * (0.75 ** (k - 1))) * decay
+
+                    # Soft damping when approaching resistance/support so the curve bends naturally
+                    if step_ret > 0 and res_level > proj:
+                        room = (res_level - proj) / max(proj, 1e-9)
+                        if room < sigma * 3.0:
+                            step_ret *= max(0.22, room / max(sigma * 3.0, 1e-9))
+                    elif step_ret < 0 and sup_level > 0 and proj > sup_level:
+                        room = (proj - sup_level) / max(proj, 1e-9)
+                        if room < sigma * 3.0:
+                            step_ret *= max(0.22, room / max(sigma * 3.0, 1e-9))
+
+                    proj = max(last_close * 0.02, proj * (1.0 + step_ret))
+                    band = min(
+                        last_close * max_band_pct,
+                        last_close * sigma * (k ** 0.45) * (band_scale * 0.68),
+                    )
                     upper = proj + band
                     lower = max(last_close * 0.01, proj - band)
 

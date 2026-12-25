@@ -62,6 +62,11 @@ def needs_translation(text: str) -> bool:
     return (cjk / non_space) < 0.20
 
 
+def is_chinese_text(text: str) -> bool:
+    """Return True when text is already mostly Chinese or does not need translation."""
+    return not needs_translation(text)
+
+
 def _cache_get_many(texts: List[str]) -> Dict[str, str]:
     if not texts:
         return {}
@@ -125,6 +130,31 @@ async def _google_gtx_translate(session: aiohttp.ClientSession, text: str) -> st
         return "".join(parts).strip()
 
 
+async def _google_chrome_ex_translate(session: aiohttp.ClientSession, text: str) -> str:
+    """Fallback Google Translate endpoint with a separate rate-limit pool from gtx."""
+    params = urllib.parse.urlencode(
+        {
+            "client": "dict-chrome-ex",
+            "sl": "auto",
+            "tl": "zh-TW",
+            "q": text,
+        }
+    )
+    url = f"https://clients5.google.com/translate_a/t?{params}"
+    headers = {"User-Agent": "Mozilla/5.0"}
+    async with session.get(url, headers=headers) as resp:
+        if resp.status != 200:
+            raise RuntimeError(f"chrome-ex HTTP {resp.status}")
+        data = await resp.json(content_type=None)
+        if isinstance(data, list) and data:
+            first = data[0]
+            if isinstance(first, str):
+                return first.strip()
+            if isinstance(first, list) and first and isinstance(first[0], str):
+                return first[0].strip()
+        raise RuntimeError("Unexpected chrome-ex payload")
+
+
 async def _mymemory_translate(session: aiohttp.ClientSession, text: str) -> str:
     params = urllib.parse.urlencode({"q": text[:480], "langpair": "en|zh-TW"})
     url = f"https://api.mymemory.translated.net/get?{params}"
@@ -139,18 +169,17 @@ async def _mymemory_translate(session: aiohttp.ClientSession, text: str) -> str:
 
 
 async def _translate_single(session: aiohttp.ClientSession, text: str) -> str:
-    try:
-        out = await _google_gtx_translate(session, text)
-        if out:
-            return out
-    except Exception as exc:
-        logger.debug("GTX single translate failed: %s", exc)
-    try:
-        out = await _mymemory_translate(session, text)
-        if out:
-            return out
-    except Exception as exc:
-        logger.debug("MyMemory translate failed: %s", exc)
+    for fn, label in (
+        (_google_gtx_translate, "GTX"),
+        (_google_chrome_ex_translate, "chrome-ex"),
+        (_mymemory_translate, "MyMemory"),
+    ):
+        try:
+            out = await fn(session, text)
+            if out and not needs_translation(out):
+                return out
+        except Exception as exc:
+            logger.debug("%s single translate failed: %s", label, exc)
     return ""
 
 
@@ -165,18 +194,23 @@ async def _translate_batch(session: aiohttp.ClientSession, batch: List[str]) -> 
         return out
 
     joined = DELIMITER.join(batch)
-    try:
-        translated_joined = await _google_gtx_translate(session, joined)
-        # Allow minor spacing tweaks around delimiter from translation engine
-        parts = re.split(r"\s*\[\[\s*MP_SEP\s*\]\]\s*", translated_joined)
-        if len(parts) == len(batch):
-            for src, zh in zip(batch, parts):
-                cleaned = zh.strip()
-                if cleaned:
-                    out[src] = cleaned
-            return out
-    except Exception as exc:
-        logger.debug("GTX batch translate fallback: %s", exc)
+    for fn, label in (
+        (_google_gtx_translate, "GTX"),
+        (_google_chrome_ex_translate, "chrome-ex"),
+    ):
+        try:
+            translated_joined = await fn(session, joined)
+            # Allow minor spacing tweaks around delimiter from translation engine
+            parts = re.split(r"\s*\[\[\s*MP_SEP\s*\]\]\s*", translated_joined)
+            if len(parts) == len(batch):
+                for src, zh in zip(batch, parts):
+                    cleaned = zh.strip()
+                    if cleaned and not needs_translation(cleaned):
+                        out[src] = cleaned
+                if out:
+                    return out
+        except Exception as exc:
+            logger.debug("%s batch translate fallback: %s", label, exc)
 
     # Fallback to concurrent single translations
     results = await asyncio.gather(*[_translate_single(session, t) for t in batch], return_exceptions=True)
